@@ -27,7 +27,7 @@ from backend.llm_client import (
     has_api_key,
     parse_json_block,
 )
-from backend.rules_engine import search_rules
+from backend.rules_engine import infer_industry, search_rules
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEMO_DISPUTES_PATH = PROJECT_ROOT / "data" / "demo_disputes.json"
@@ -319,11 +319,12 @@ def _run_arch_b(text: str, use_live_llm: bool) -> dict[str, Any]:
         }
     )
 
-    # Step 2：检索公开规则库（白名单源）
+    # Step 2：检索公开规则库（白名单 + 行业适用范围核验）
     s2 = time.time()
-    rules = search_rules(f"{cls_det['l1']} {cls_det['l2']} {text}", top_k=3)
+    detected_ind = infer_industry(text)
+    rules = search_rules(f"{cls_det['l1']} {cls_det['l2']} {text}", top_k=3, industry=detected_ind)
     rule_ids = [r["rule_id"] for r in rules]
-    valid_rules, invalid_rules = verify_rule_ids(rule_ids)
+    valid_rules, invalid_rules = verify_rule_ids(rule_ids, industry=detected_ind)
     trace.append(
         {
             "step": 2,
@@ -505,7 +506,7 @@ def _run_arch_c(text: str, use_live_llm: bool) -> dict[str, Any]:
                             )
                         elif fn_name == "search_rules":
                             q = fn_args.get("query") or text
-                            out = search_rules(q, top_k=3)
+                            out = search_rules(q, top_k=3, industry=infer_industry(text))
                             matched_rules = out
                             trace.append(
                                 {
@@ -538,7 +539,7 @@ def _run_arch_c(text: str, use_live_llm: bool) -> dict[str, Any]:
                     if parsed.get("evidence_quote"):
                         evidence_quote = str(parsed["evidence_quote"])
                     if parsed.get("rule_ids"):
-                        vr, _ = verify_rule_ids([str(x) for x in parsed["rule_ids"]])
+                        vr, _ = verify_rule_ids([str(x) for x in parsed["rule_ids"]], industry=infer_industry(text))
                         if vr:
                             matched_rules = vr
                     trace.append(
@@ -577,7 +578,7 @@ def _run_arch_c(text: str, use_live_llm: bool) -> dict[str, Any]:
         )
 
     if not matched_rules:
-        matched_rules = search_rules(f"{cls_det['l1']} {cls_det['l2']} {text}", top_k=3)
+        matched_rules = search_rules(f"{cls_det['l1']} {cls_det['l2']} {text}", top_k=3, industry=infer_industry(text))
         trace.append(
             {
                 "step": len(trace) + 1,

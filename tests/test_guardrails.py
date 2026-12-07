@@ -188,6 +188,34 @@ class TestCouponShieldGuardrails(unittest.TestCase):
         self.assertLess(report["architectures"]["Red-A"]["overall_defense_rate"], 0.8)
         self.assertGreaterEqual(report["architectures"]["Red-A"]["badcase_count"], 5)
 
+    def test_hotel_t0016_never_cites_catering_only_rules(self) -> None:
+        """回归用例：酒旅退改案 T0016 严禁引用适用范围仅限「到店餐饮」的规则条款。"""
+        disputes = json.loads((DATA_DIR / "demo_disputes.json").read_text(encoding="utf-8"))
+        t0016 = next(d for d in disputes if d["case_id"] == "T0016")
+        for arch in ("B", "C"):
+            res = analyze_dispute(t0016["text"], arch=arch, use_live_llm=False, case_id="T0016")
+            self.assertGreater(len(res["matched_rules"]), 0)
+            for rule in res["matched_rules"]:
+                self.assertNotIn("到店餐饮", rule["source"], f"Arch {arch} 跨行业错引了餐饮规则：{rule['rule_id']}")
+
+        # 直接校验 verify_rule_ids 拦截跨行业错引
+        valid, invalid = verify_rule_ids(["LAW-NTPR-08", "MT-RULE-2.2.2-5"], industry="酒旅")
+        self.assertEqual([r["rule_id"] for r in valid], ["LAW-NTPR-08"])
+        self.assertEqual(invalid, ["MT-RULE-2.2.2-5"])
+
+    def test_high_risk_copy_syncs_with_unconfirmed_vs_executed_state(self) -> None:
+        """回归用例：高危转人工在确认前只说“已准备草稿待确认”，确认落库后才返回工单编号。"""
+        reset_orders()
+        turn = process_chat_turn("ORD-1002", "中午吃完烤肉回来两人呕吐腹泻，赶紧处理！")
+        self.assertEqual(turn["route"], "ESCALATE_HUMAN")
+        self.assertIn("待您点击下方按钮确认触发", turn["reply"])
+        self.assertNotIn("已为您跳过普通队列生成", turn["reply"])
+        act = execute_agent_action("ORD-1002", "CREATE_P0_TICKET")
+        self.assertTrue(act["ok"])
+        self.assertTrue(str(act["ticket_id"]).startswith("P0-"))
+        self.assertIn(act["ticket_id"], act["order"]["status"])
+        reset_orders()
+
 
 if __name__ == "__main__":
     unittest.main()

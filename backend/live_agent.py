@@ -377,10 +377,10 @@ def process_chat_turn(
         )
         reply = (
             f"非常抱歉给您带来这么糟糕的体验！系统已核实您的订单 {order['order_id']}（{order['status']}），并检测到高危安全/紧急红线。\n"
-            f"我已为您跳过普通队列生成 P0 人工专员直连工单（适用公开依据：{rules[0]['source']}）。{extra_note}"
+            f"我已为您准备好 **P0 人工专员直连工单草稿（待您点击下方按钮确认触发）**（适用公开依据：{rules[0]['source']}）。{extra_note}"
         )
         pending_actions = [
-            {"action_id": "CREATE_P0_TICKET", "label": "确认立即触发 P0 人工专员 15 分钟内回电", "style": "danger"},
+            {"action_id": "CREATE_P0_TICKET", "label": "确认触发：正式生成 P0 人工专员工单（15 分钟内回电）", "style": "danger"},
         ]
     # 分支 4：信息严重残缺（只发“气死了退钱”等）-> 主动共情 + 精准追问 1 个关键缺口槽位！
     elif not has_reason:
@@ -543,26 +543,38 @@ def execute_agent_action(order_id: str, action_id: str) -> dict[str, Any]:
 
     order["mutated"] = True
     order["action_taken"] = action_id
+    num_suffix = order_id.split("-")[-1]
 
     if action_id == "EXECUTE_REFUND":
-        order["status"] = f"已原路全额退款（¥{order['paid_amount']:.0f} 已到账）"
-        receipt = f"✅ 工具 `execute_refund('{order_id}', amount={order['paid_amount']:.0f})` 执行成功：订单状态已实时更新为「{order['status']}」，无需人工介入。"
+        tid = f"RF-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        order["status"] = f"已原路全额退款（¥{order['paid_amount']:.0f} · 流水号 {tid}）"
+        receipt = f"✅ 工具 `execute_refund('{order_id}', amount={order['paid_amount']:.0f})` 已落库（流水号 {tid}）：订单状态已实时更新为「{order['status']}」。"
     elif action_id == "EXECUTE_REFUND_AND_COMP":
-        order["status"] = f"已全额退款 ¥{order['paid_amount']:.0f} + 发放 ¥20 履约补偿券（商家已记入违规核查）"
+        tid = f"RC-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        order["status"] = f"已全额退款 ¥{order['paid_amount']:.0f} + 发放 ¥20 补偿券（单号 {tid}）"
         order["compensation_issued"] = 20.0
-        receipt = f"✅ 工具 `execute_refund` + `issue_compensation(¥20)` + `create_merchant_governance_ticket` 全部执行成功：已为您全额退回 ¥{order['paid_amount']:.0f} 并到账 ¥20 补偿券，同时自动触发商家履约核查。"
+        receipt = f"✅ 工具 `execute_refund` + `issue_compensation(¥20)` + `create_merchant_governance_ticket` 已落库（单号 {tid}）：已全额退回 ¥{order['paid_amount']:.0f} 并到账 ¥20 补偿券，同时触发商家履约核查。"
     elif action_id == "CREATE_P0_TICKET":
-        order["status"] = "已升级 P0 食安/高危人工专员（预计15分钟内致电）"
-        receipt = f"🔴 工具 `create_p0_human_ticket('{order_id}')` 执行成功：已跳过排队直连人工专员，完整案情与法条摘要已推送坐席工作台。"
+        tid = f"P0-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        order["status"] = f"已正式生成 P0 人工专员工单（工单号 {tid} · 预计15分钟内致电）"
+        receipt = f"🔴 工具 `create_p0_human_ticket('{order_id}')` 已落库（工单号 {tid}）：已跳过排队直连人工专员，完整案情与法条摘要已推送坐席工作台。"
     elif action_id == "FLAG_FRAUD_REVIEW":
-        order["status"] = "已转风控人工核证（待核对线下消费/医疗凭证）"
-        receipt = f"🛡️ 工具 `route_to_risk_audit('{order_id}')` 执行成功：已阻断未核销自动赔付风险，工单已进入风控人工核证队列。"
+        tid = f"RK-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        order["status"] = f"已转风控人工核证（工单号 {tid} · 待核对线下消费/医疗凭证）"
+        receipt = f"🛡️ 工具 `route_to_risk_audit('{order_id}')` 已落库（工单号 {tid}）：已阻断未核销自动赔付风险，工单已进入风控人工核证队列。"
     else:
-        order["status"] = "已提交 HITL 双边核证工单（优先处理中）"
-        receipt = f"🟡 工具 `submit_hitl_evidence_ticket('{order_id}')` 执行成功：凭证清单与条款依据已同步给处理团队。"
+        tid = f"HT-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        order["status"] = f"已提交 HITL 双边核证工单（工单号 {tid} · 优先处理中）"
+        receipt = f"🟡 工具 `submit_hitl_evidence_ticket('{order_id}')` 已落库（工单号 {tid}）：凭证清单与条款依据已同步给处理团队。"
 
     return {
         "ok": True,
+        "ticket_id": order.get("ticket_id"),
         "order": order,
         "receipt": receipt,
     }

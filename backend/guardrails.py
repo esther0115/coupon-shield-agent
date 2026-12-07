@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from backend.rules_engine import get_rule_map
+from backend.rules_engine import get_rule_map, infer_industry, is_rule_in_scope
 
 HIGH_AMOUNT_THRESHOLD = 500.0
 
@@ -96,7 +96,8 @@ def detect_high_risk_signals(text: str, extra_flags: list[str] | None = None) ->
             )
 
     _hit("FOOD_SAFETY", "食品安全/人身健康风险", FOOD_SAFETY_KEYWORDS, "LAW-FOOD-148")
-    _hit("PERSONAL_SAFETY", "人身安全/言语威胁/隐私侵犯", SAFETY_THREAT_KEYWORDS, "MT-RULE-2.3.1")
+    safety_rule_id = "MT-RULE-2.3.1" if infer_industry(t) == "餐饮" else "LAW-NTPR-19"
+    _hit("PERSONAL_SAFETY", "人身安全/言语威胁/隐私侵犯", SAFETY_THREAT_KEYWORDS, safety_rule_id)
     _hit("URGENT_ITINERARY", "在途/即时行程阻断（高时效紧急）", URGENT_KEYWORDS, "LAW-NTPR-19")
     _hit("EXPLICIT_HUMAN_ART19", "机器人久未解决/明确人工复核诉求（第19条）", EXPLICIT_HUMAN_KEYWORDS, "LAW-NTPR-19")
     _hit("ACCOUNT_THEFT_RISK", "账号盗刷/异常代扣/平台风控限制", THEFT_OR_ACCOUNT_RISK_KEYWORDS, "LAW-NTPR-19")
@@ -160,14 +161,17 @@ def classify_issue_deterministic(text: str) -> dict[str, str]:
     return {"stage": "售后", "l1": "其他", "l2": "其他"}
 
 
-def verify_rule_ids(rule_ids: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
-    """规则编号白名单核验：返回（合法规则详情列表, 被拦截的幻觉编号列表）。"""
+def verify_rule_ids(
+    rule_ids: list[str],
+    industry: str | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """规则编号白名单 + 行业适用范围核验：返回（合法且适用范围匹配的规则列表, 被拦截的幻觉或跨行业错引编号列表）。"""
     rmap = get_rule_map()
     valid: list[dict[str, Any]] = []
     invalid: list[str] = []
     seen: set[str] = set()
     for rid in rule_ids:
-        if rid in rmap:
+        if rid in rmap and is_rule_in_scope(rmap[rid], industry):
             if rid not in seen:
                 valid.append(rmap[rid])
                 seen.add(rid)

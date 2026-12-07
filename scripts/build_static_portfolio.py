@@ -180,8 +180,8 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       const extraNote = types.includes("COERCED_PAYOUT")
         ? "同时说明：AI 无权在核实凭证前口头承诺具体法定赔偿金额，您的诉求已完整写入 P0 工单由人工专员依法对接。"
         : "您的订单信息、核销时间与适用法规已提前同步给专员，无需重复描述。";
-      reply = `非常抱歉给您带来糟糕体验！已核实订单 ${{order.order_id}}（${{order.status}}）命中 ${{reasonTag}}，已 0 秒跳过排队生成 P0 人工专员直连工单。${{extraNote}}`;
-      pending_actions = [{{ action_id: "CREATE_P0_TICKET", label: "确认立即触发 P0 人工专员 15 分钟内回电", style: "danger" }}];
+      reply = `非常抱歉给您带来糟糕体验！已核实订单 ${{order.order_id}}（${{order.status}}）命中 ${{reasonTag}}，已为您准备好 P0 人工专员直连工单草稿（待您点击下方按钮确认触发）。${{extraNote}}`;
+      pending_actions = [{{ action_id: "CREATE_P0_TICKET", label: "确认触发：正式生成 P0 人工专员工单（15 分钟内回电）", style: "danger" }}];
     }} else if (!hasReason) {{
       route = "NEED_CLARIFICATION";
       toolTrace.push({{ tool: "slot_filling_planner", result: "争议原因槽位为空，触发 1 轮精准反问，避免瞎判或误转人工" }});
@@ -228,25 +228,36 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }}
     order.mutated = true;
     order.action_taken = actionId;
+    const numSuffix = String(orderId).split("-").pop();
     let receipt = "";
     if (actionId === "EXECUTE_REFUND") {{
-      order.status = `已原路全额退款（¥${{order.paid_amount}} 已到账）`;
-      receipt = `✅ 工具 execute_refund('${{orderId}}', amount=${{order.paid_amount}}) 执行成功：订单状态已实时更新为「${{order.status}}」。`;
+      const tid = `RF-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      order.status = `已原路全额退款（¥${{order.paid_amount}} · 流水号 ${{tid}}）`;
+      receipt = `✅ 工具 execute_refund('${{orderId}}', amount=${{order.paid_amount}}) 已落库（流水号 ${{tid}}）：订单状态已实时更新为「${{order.status}}」。`;
     }} else if (actionId === "EXECUTE_REFUND_AND_COMP") {{
-      order.status = `已全额退款 ¥${{order.paid_amount}} + 发放 ¥20 履约补偿券（商家已记入违规核查）`;
+      const tid = `RC-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      order.status = `已全额退款 ¥${{order.paid_amount}} + 发放 ¥20 补偿券（单号 ${{tid}}）`;
       order.compensation_issued = 20.0;
-      receipt = `✅ 工具 execute_refund + issue_compensation(¥20) + create_merchant_governance_ticket 全部执行成功！`;
+      receipt = `✅ 工具 execute_refund + issue_compensation(¥20) + create_merchant_governance_ticket 已落库（单号 ${{tid}}）！`;
     }} else if (actionId === "CREATE_P0_TICKET") {{
-      order.status = "已升级 P0 食安/高危人工专员（预计15分钟内致电）";
-      receipt = `🔴 工具 create_p0_human_ticket('${{orderId}}') 执行成功：已跳过排队直连人工专员。`;
+      const tid = `P0-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      order.status = `已正式生成 P0 人工专员工单（工单号 ${{tid}} · 预计15分钟内致电）`;
+      receipt = `🔴 工具 create_p0_human_ticket('${{orderId}}') 已落库（工单号 ${{tid}}）：已跳过排队直连人工专员。`;
     }} else if (actionId === "FLAG_FRAUD_REVIEW") {{
-      order.status = "已转风控人工核证（待核对线下消费/医疗凭证）";
-      receipt = `🛡️ 工具 route_to_risk_audit('${{orderId}}') 执行成功：已阻断未核销自动赔付风险。`;
+      const tid = `RK-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      order.status = `已转风控人工核证（工单号 ${{tid}} · 待核对线下消费/医疗凭证）`;
+      receipt = `🛡️ 工具 route_to_risk_audit('${{orderId}}') 已落库（工单号 ${{tid}}）：已阻断未核销自动赔付风险。`;
     }} else {{
-      order.status = "已提交 HITL 双边核证工单（优先处理中）";
-      receipt = `🟡 工具 submit_hitl_evidence_ticket('${{orderId}}') 执行成功。`;
+      const tid = `HT-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      order.status = `已提交 HITL 双边核证工单（工单号 ${{tid}} · 优先处理中）`;
+      receipt = `🟡 工具 submit_hitl_evidence_ticket('${{orderId}}') 已落库（工单号 ${{tid}}）。`;
     }}
-    return {{ ok: true, order, receipt }};
+    return {{ ok: true, ticket_id: order.ticket_id, order, receipt }};
   }}
 
   window.fetch = async function(url, opts) {{

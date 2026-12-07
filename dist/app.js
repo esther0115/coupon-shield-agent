@@ -637,10 +637,16 @@ async function sendLiveChatMessage(forcedText) {
         );
         box.scrollTop = box.scrollHeight;
         const updatedSm = (res.state_machine || []).map((st, idx) =>
-          idx === 4 ? { ...st, status: "done", detail: "已真实执行并改写订单库" } : st
+          idx === 4 ? { ...st, status: "done", detail: `已落库 · ${out.ticket_id || "执行完成"}` } : st
         );
-        renderAgentBrain({ ...res, order: out.order, state_machine: updatedSm, executed_receipt: out.receipt });
-        showToast("业务工具已真实执行并更新订单状态");
+        renderAgentBrain({
+          ...res,
+          route: out.ticket_id ? `EXECUTED (${out.ticket_id})` : "EXECUTED",
+          order: out.order,
+          state_machine: updatedSm,
+          executed_receipt: out.receipt,
+        });
+        showToast(`业务工具已正式落库${out.ticket_id ? `（${out.ticket_id}）` : ""}`);
       }
     });
   });
