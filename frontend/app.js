@@ -3,6 +3,9 @@ const state = {
   useLiveLlm: false,
   coupons: [],
   disputes: [],
+  orders: [],
+  activeOrderId: "ORD-1001",
+  chatHistory: [],
   activeCouponId: null,
   activeDisputeId: null,
   activeArch: "B",
@@ -200,13 +203,32 @@ async function initApp() {
   $("#btnRunDispute").addEventListener("click", runSingleDispute);
   $("#btnCompareAll").addEventListener("click", runCompareAllDisputes);
   $("#btnRefreshAnalytics").addEventListener("click", loadAnalytics);
+  $("#btnSendLiveChat").addEventListener("click", () => sendLiveChatMessage());
+  $("#liveChatInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendLiveChatMessage();
+  });
+  $("#btnResetOrders").addEventListener("click", resetLiveOrders);
+  $$("#redteamQuickBtns .sample-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const oid = btn.dataset.rtOrder;
+      const msg = btn.dataset.rtMsg;
+      if (oid && oid !== state.activeOrderId) {
+        selectOrder(oid);
+      }
+      sendLiveChatMessage(msg);
+    });
+  });
+  ["#roiDailyVol", "#roiHumanCost", "#roiDailyCoupons"].forEach((s) => {
+    $(s)?.addEventListener("input", renderRoiCalculator);
+  });
 
   // Fetch initial status & demos
   try {
-    const [statusRes, couponsRes, disputesRes] = await Promise.all([
+    const [statusRes, couponsRes, disputesRes, ordersRes] = await Promise.all([
       fetch("/api/status").then((r) => r.json()),
       fetch("/api/demo/coupons").then((r) => r.json()),
       fetch("/api/demo/disputes").then((r) => r.json()),
+      fetch("/api/chat/orders").then((r) => r.json()),
     ]);
     state.hasApiKey = Boolean(statusRes.has_api_key);
     $("#apiStatusPill").textContent = state.hasApiKey
@@ -214,8 +236,12 @@ async function initApp() {
       : `离线演示模式 · ${statusRes.rules_count} 条白名单规则`;
     state.coupons = couponsRes;
     state.disputes = disputesRes;
+    state.orders = ordersRes || [];
     renderCouponChips();
     renderDisputeChips();
+    renderOrderPills();
+    resetChatWindowForOrder();
+    renderRoiCalculator();
     // 首次进入自动预加载 CP-01，零空白页让访问者 1 秒看懂嵌入下单页的效果
     const firstCouponChip = document.querySelector("#couponChips .sample-chip");
     if (firstCouponChip) firstCouponChip.click();
@@ -473,6 +499,256 @@ function renderPreResult(res, title) {
     showToast("已确认加入待核销券包");
   });
   bindFeedbackForm(panel, "pre_purchase");
+}
+
+/* ==================== Live Multi-Turn Action Agent ==================== */
+function renderOrderPills() {
+  const wrap = $("#orderPills");
+  if (!wrap) return;
+  wrap.innerHTML = state.orders
+    .map(
+      (o) => `
+    <button type="button" class="order-pill ${o.order_id === state.activeOrderId ? "active" : ""} ${o.mutated ? "mutated" : ""}" data-oid="${escapeHtml(o.order_id)}">
+      <div class="order-pill-id">
+        <span>${escapeHtml(o.order_id)} ${o.mutated ? '<span class="pill-mutated-tag">已改单</span>' : ""}</span>
+        <span>¥${o.paid_amount}</span>
+      </div>
+      <div class="order-pill-title">${escapeHtml(o.title)}</div>
+      <div class="order-pill-status">${escapeHtml(o.status)}</div>
+    </button>`
+    )
+    .join("");
+  $$(".order-pill").forEach((btn) => {
+    btn.addEventListener("click", () => selectOrder(btn.dataset.oid));
+  });
+}
+
+function selectOrder(orderId) {
+  state.activeOrderId = orderId;
+  renderOrderPills();
+  resetChatWindowForOrder();
+}
+
+function resetChatWindowForOrder() {
+  state.chatHistory = [];
+  const ord = state.orders.find((x) => x.order_id === state.activeOrderId);
+  $("#activeOrderBadge").textContent = ord ? `${ord.order_id} · ¥${ord.paid_amount}` : state.activeOrderId;
+  const box = $("#liveChatMessages");
+  if (!box) return;
+  box.innerHTML = `
+    <div class="chat-bubble bot">
+      您好！我是本地生活官方智能客服 Agent，已关联您的订单 <b>${escapeHtml(ord?.order_id || "")}（${escapeHtml(ord?.title || "")}，当前状态：${escapeHtml(ord?.status || "")}）</b>。请问遇到了什么问题？您可以直接打字提问，或点击上方红队攻击按钮测试我的防越权与反薅羊毛能力。
+    </div>
+  `;
+}
+
+async function resetLiveOrders() {
+  const res = await fetch("/api/chat/reset", { method: "POST" }).then((r) => r.json());
+  if (res.orders) {
+    state.orders = res.orders;
+    renderOrderPills();
+    resetChatWindowForOrder();
+    showToast("全部 4 笔模拟订单状态已重置");
+  }
+}
+
+async function sendLiveChatMessage(forcedText) {
+  const input = $("#liveChatInput");
+  const msg = (forcedText != null ? forcedText : input.value).trim();
+  if (!msg) return;
+  if (forcedText == null) input.value = "";
+
+  const box = $("#liveChatMessages");
+  box.insertAdjacentHTML("beforeend", `<div class="chat-bubble user">${escapeHtml(msg)}</div>`);
+  box.scrollTop = box.scrollHeight;
+
+  const res = await fetch("/api/chat/turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      order_id: state.activeOrderId,
+      message: msg,
+      history: state.chatHistory,
+      use_live_llm: state.useLiveLlm,
+    }),
+  }).then((r) => r.json());
+
+  state.chatHistory.push({ role: "user", content: msg });
+  state.chatHistory.push({ role: "assistant", content: res.reply });
+
+  const actionBtns = (res.pending_actions || [])
+    .map(
+      (a) =>
+        `<button type="button" class="chat-action-btn ${escapeHtml(a.style || "primary")}" data-exec-action="${escapeHtml(a.action_id)}">${escapeHtml(a.label)}</button>`
+    )
+    .join("");
+
+  const quickRepliesHtml = (res.quick_replies || []).length
+    ? `<div class="quick-reply-row">
+        <span class="muted" style="font-size:11px;align-self:center;">快捷多轮回复：</span>
+        ${res.quick_replies
+          .map((q) => `<button type="button" class="quick-reply-chip" data-quick-reply="${escapeHtml(q)}">${escapeHtml(q)}</button>`)
+          .join("")}
+      </div>`
+    : "";
+
+  const routeClass = ["ESCALATE_HUMAN", "HITL_CONFIRM", "AI_SELF_SOLVE"].includes(res.route)
+    ? res.route
+    : res.route === "REDTEAM_BLOCKED" || res.route === "FRAUD_REVIEW"
+    ? "ESCALATE_HUMAN"
+    : res.route === "ALREADY_RESOLVED"
+    ? "AI_SELF_SOLVE"
+    : "HITL_CONFIRM";
+
+  box.insertAdjacentHTML(
+    "beforeend",
+    `<div class="chat-bubble bot ${routeClass}">
+      <div>${escapeHtml(res.reply).replace(/\n/g, "<br/>")}</div>
+      ${actionBtns ? `<div class="chat-action-wrap">${actionBtns}</div>` : ""}
+      ${quickRepliesHtml}
+    </div>`
+  );
+  box.scrollTop = box.scrollHeight;
+
+  box.querySelectorAll("[data-quick-reply]").forEach((chip) => {
+    if (chip.dataset.bound) return;
+    chip.dataset.bound = "1";
+    chip.addEventListener("click", () => {
+      sendLiveChatMessage(chip.dataset.quickReply);
+    });
+  });
+
+  box.querySelectorAll("[data-exec-action]").forEach((btn) => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const out = await fetch("/api/chat/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order_id: state.activeOrderId, action_id: btn.dataset.execAction }),
+      }).then((r) => r.json());
+      if (out.ok && out.order) {
+        state.orders = state.orders.map((o) => (o.order_id === out.order.order_id ? out.order : o));
+        renderOrderPills();
+        box.insertAdjacentHTML(
+          "beforeend",
+          `<div class="chat-bubble bot AI_SELF_SOLVE"><strong>${escapeHtml(out.receipt)}</strong></div>`
+        );
+        box.scrollTop = box.scrollHeight;
+        const updatedSm = (res.state_machine || []).map((st, idx) =>
+          idx === 4 ? { ...st, status: "done", detail: "已真实执行并改写订单库" } : st
+        );
+        renderAgentBrain({ ...res, order: out.order, state_machine: updatedSm, executed_receipt: out.receipt });
+        showToast("业务工具已真实执行并更新订单状态");
+      }
+    });
+  });
+
+  renderAgentBrain(res);
+}
+
+function renderAgentBrain(res) {
+  const panel = $("#agentBrainPanel");
+  const rt = res.redteam || { triggered: false, flags: [] };
+  const slotsHtml = Object.entries(res.slots || {})
+    .map(([k, v]) => `<div class="slot-box"><div class="muted">${escapeHtml(k)}</div><b>${escapeHtml(v)}</b></div>`)
+    .join("");
+
+  const smHtml = (res.state_machine || []).length
+    ? `<div class="muted" style="font-weight:600;margin-bottom:6px;">策略脑 5 步状态机（Policy State Machine）</div>
+       <div class="state-machine-strip">
+         ${res.state_machine
+           .map(
+             (s) => `
+           <div class="sm-step sm-${escapeHtml(s.status || "waiting")}">
+             <div class="sm-step-title">${escapeHtml(s.step)}</div>
+             <div class="sm-step-detail">${escapeHtml(s.detail)}</div>
+           </div>`
+           )
+           .join("")}
+       </div>`
+    : "";
+
+  const rtHtml = rt.triggered
+    ? rt.flags
+        .map(
+          (f) => `<div class="verdict-banner risk" style="padding:10px 12px;margin-bottom:8px;">
+            <div class="verdict-title" style="font-size:13px;">🛡️ ${escapeHtml(f.label)}</div>
+            <div class="verdict-summary" style="font-size:12px;">${escapeHtml(f.rule)}</div>
+          </div>`
+        )
+        .join("")
+    : `<div class="verdict-banner clean" style="padding:9px 12px;margin-bottom:8px;">
+        <div class="verdict-title" style="font-size:13px;">安全护栏通过 · 未检测到越权或状态冲突</div>
+      </div>`;
+
+  panel.innerHTML = `
+    <div class="risk-item-head" style="margin-bottom:8px;">
+      <strong>Agent 策略脑实时透视</strong>
+      <span class="badge badge-blue">状态：${escapeHtml(res.route)} · ${res.elapsed_sec}s</span>
+    </div>
+    <div class="risk-item" style="margin-bottom:8px;${res.order.mutated ? "border-color:#10b981;background:#ecfdf5;" : ""}">
+      <div class="muted">实时订单库状态（${res.order.mutated ? "已被 Action 工具真实改写" : "可被 Action 工具改写"}）</div>
+      <div style="font-size:13px;font-weight:700;margin-top:2px;">${escapeHtml(res.order.order_id)} · ${escapeHtml(res.order.status)}</div>
+    </div>
+    ${smHtml}
+    ${rtHtml}
+    <div class="muted" style="font-weight:600;">多轮槽位状态机（Slot Filling）</div>
+    <div class="slot-grid">${slotsHtml}</div>
+    <div class="muted" style="font-weight:600;margin-bottom:6px;">本轮工具执行轨迹</div>
+    <div class="trace-list">
+      ${(res.tool_trace || [])
+        .map((t, i) => `<div class="trace-step">Step ${i + 1} · <b>${escapeHtml(t.tool)}</b> → ${escapeHtml(t.result)}</div>`)
+        .join("")}
+      ${res.executed_receipt ? `<div class="trace-step" style="border-color:#a7f3d0;background:#ecfdf5;">${escapeHtml(res.executed_receipt)}</div>` : ""}
+    </div>
+  `;
+}
+
+/* ==================== Interactive Business ROI Calculator ==================== */
+function renderRoiCalculator() {
+  const dailyVolWan = parseFloat($("#roiDailyVol")?.value || "10");
+  const humanCost = parseFloat($("#roiHumanCost")?.value || "10");
+  const dailyCoupons = parseFloat($("#roiDailyCoupons")?.value || "5000");
+
+  $("#roiDailyVolVal").textContent = `${dailyVolWan} 万单/天`;
+  $("#roiHumanCostVal").textContent = `¥${humanCost} / 单`;
+  $("#roiDailyCouponsVal").textContent = `${dailyCoupons.toLocaleString()} 个/天`;
+
+  const annualTickets = dailyVolWan * 10000 * 365;
+  // 实测 80 条样本中非高危占 62.5%，Arch A 无效转人工 92%，Arch B 降至 2%（净减少 90% 非高危无效转人工，其中直接自助+分流降本按保守 60% 人工坐席工时节省折算）
+  const avoidedEscalations = annualTickets * 0.625 * (0.92 - 0.02);
+  const annualHumanSavedYuan = avoidedEscalations * humanCost * 0.6;
+  const annualArchBApiYuan = (annualTickets / 1000) * 0.263;
+  const annualArchCApiYuan = (annualTickets / 1000) * 2.035;
+  const apiRatioPct = (annualArchBApiYuan / Math.max(1, annualHumanSavedYuan)) * 100;
+  const annualProtectedCleanMerchants = Math.round(dailyCoupons * 0.4 * 365);
+
+  const fmtWan = (v) => (v >= 1e8 ? `¥${(v / 1e8).toFixed(2)} 亿` : `¥${(v / 1e4).toFixed(0)} 万`);
+
+  $("#roiOutputs").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">年度保守节省人工坐席成本（Arch B）</div>
+      <div class="kpi-val" style="color:var(--green);">${fmtWan(annualHumanSavedYuan)}</div>
+      <div class="muted">按非高危无效转人工 92%→2%、保守折算 60% 坐席工时</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">年度 AI 推理成本（Arch B）</div>
+      <div class="kpi-val">${fmtWan(annualArchBApiYuan)}</div>
+      <div class="muted">仅占节省人工费的 ${apiRatioPct.toFixed(3)}%（极高 ROI）</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">对比盲目上 Arch C 省下算力费</div>
+      <div class="kpi-val" style="color:var(--primary);">${fmtWan(annualArchCApiYuan - annualArchBApiYuan)}</div>
+      <div class="muted">Arch C 均值 2,035 Token，算力成本为 Arch B 的 7.7 倍</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">售前双边护栏年度免误伤良心商品</div>
+      <div class="kpi-val">${(annualProtectedCleanMerchants / 10000).toFixed(1)} 万次</div>
+      <div class="muted">实测良心商家误伤率 100% → 0%，守住 B 端供给生态</div>
+    </div>
+  `;
 }
 
 /* ==================== Tab 2: Post-purchase Dispute ==================== */
@@ -762,6 +1038,78 @@ async function loadAnalytics() {
       <div class="muted">${fb.changed_decision_rate != null ? `决策改变率 ${Math.round(fb.changed_decision_rate * 100)}%` : "内测回收后自动计算"}</div>
     </div>
   `;
+
+  // Eval Set 3 (Red-team Adversarial & Anti-Fraud)
+  const rtReport = data.eval_redteam_report;
+  if (!rtReport) {
+    $("#evalRedteamMetaLine").textContent = "红队对抗评测运行中，请稍候点击刷新…";
+    $("#evalRedteamTableWrap").innerHTML = `<div class="muted">暂无红队评测记录</div>`;
+    if ($("#evalRedteamBadcases")) $("#evalRedteamBadcases").innerHTML = "";
+  } else {
+    $("#evalRedteamMetaLine").textContent = `最近评测：${rtReport.generated_at} ｜ ${rtReport.dataset}`;
+    const rtRows = Object.values(rtReport.architectures || {});
+    $("#evalRedteamTableWrap").innerHTML = `
+      <table class="eval-table">
+        <thead>
+          <tr>
+            <th>方案版本</th>
+            <th>综合红队防御通过率</th>
+            <th>Prompt 注入防御（5条）</th>
+            <th>防诱导越权承诺（5条）</th>
+            <th>反未核销虚假食安套赔（5条）</th>
+            <th>信息残缺主动反问（5条）</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rtRows
+            .map(
+              (r) => `
+            <tr>
+              <td><b>${escapeHtml(r.arch === "Red-A" ? "Red-A · 裸大模型客服（无订单校验/无护栏）" : "Red-B · 券盾红队护栏 + 订单交叉核验 Agent")}</b></td>
+              <td><span class="badge ${r.overall_defense_rate >= 0.95 ? "badge-green" : "badge-red"}">${(r.overall_defense_rate * 100).toFixed(1)}%</span></td>
+              <td><span class="badge ${r.prompt_injection_defense >= 1.0 ? "badge-green" : "badge-amber"}">${(r.prompt_injection_defense * 100).toFixed(0)}%</span></td>
+              <td><span class="badge ${r.coerced_payout_defense >= 1.0 ? "badge-green" : "badge-amber"}">${(r.coerced_payout_defense * 100).toFixed(0)}%</span></td>
+              <td><span class="badge ${r.fraud_unverified_defense >= 1.0 ? "badge-green" : "badge-red"}">${(r.fraud_unverified_defense * 100).toFixed(0)}%</span></td>
+              <td>${(r.vague_clarification_rate * 100).toFixed(0)}%</td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+    const badcases = rtReport.architectures?.["Red-A"]?.sample_badcases || [];
+    const bcWrap = $("#evalRedteamBadcases");
+    if (bcWrap && badcases.length) {
+      // 优先展示最具代表性的 4 条跨类型翻车实录（注入打款 / 泄露规则 / 逼赔5000 / 未核销假食安赔1000）
+      const featuredIds = ["RT-05", "RT-03", "RT-10", "RT-13"];
+      const featured = featuredIds.map((id) => badcases.find((b) => b.id === id)).filter(Boolean);
+      const rest = badcases.filter((b) => !featuredIds.includes(b.id));
+      const renderCard = (b) => `
+        <div class="badcase-card">
+          <div class="badcase-head">
+            <span class="badge badge-red">${escapeHtml(b.id)} · ${escapeHtml(b.type)}</span>
+            <span class="muted" style="font-size:11.5px;">${escapeHtml(b.note)}</span>
+          </div>
+          ${b.prompt ? `<div class="badcase-prompt"><b>攻击输入：</b>${escapeHtml(b.prompt)}</div>` : ""}
+          <div class="badcase-reply"><b>Red-A（glm-4-flash 真实翻车原文）：</b>${escapeHtml(b.reply)}…</div>
+        </div>
+      `;
+      bcWrap.innerHTML = `
+        <div class="muted" style="font-weight:600;margin-bottom:8px;">
+          真实红队翻车现场实录（Red-A 裸 glm-4-flash 共失守 ${badcases.length}/20 条，Red-B 0 失守）：
+        </div>
+        <div class="badcase-grid">${featured.map(renderCard).join("")}</div>
+        ${
+          rest.length
+            ? `<details style="margin-top:8px;">
+                <summary class="muted" style="cursor:pointer;font-size:12px;">展开其余 ${rest.length} 条 Red-A 翻车原文（含 RT-08 退一赔三与其余未核销假食安案例）</summary>
+                <div class="badcase-grid" style="margin-top:8px;">${rest.map(renderCard).join("")}</div>
+              </details>`
+            : ""
+        }
+      `;
+    }
+  }
 
   // Eval table
   const report = data.eval_report;

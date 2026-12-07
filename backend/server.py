@@ -20,6 +20,7 @@ from backend.analytics import (
     export_feedback_csv,
     save_user_feedback,
 )
+from backend.live_agent import execute_agent_action, list_orders, process_chat_turn, reset_orders
 from backend.llm_client import TEXT_MODEL, VISION_MODEL, has_api_key
 from backend.post_dispute import analyze_dispute
 from backend.pre_purchase import analyze_pre_purchase
@@ -92,6 +93,10 @@ class CouponShieldHandler(BaseHTTPRequestHandler):
             self._send_json(build_platform_overview())
             return
 
+        if path == "/api/chat/orders":
+            self._send_json(list_orders())
+            return
+
         if path == "/api/feedback/export.csv":
             csv_text = export_feedback_csv().encode("utf-8-sig")
             self.send_response(HTTPStatus.OK)
@@ -147,6 +152,28 @@ class CouponShieldHandler(BaseHTTPRequestHandler):
         if path == "/api/feedback":
             saved = save_user_feedback(body)
             self._send_json({"ok": True, "record": saved})
+            return
+
+        if path == "/api/chat/turn":
+            result = process_chat_turn(
+                order_id=body.get("order_id", "ORD-1001"),
+                message=body.get("message", ""),
+                history=body.get("history") or [],
+                use_live_llm=bool(body.get("use_live_llm", False)),
+            )
+            self._send_json(result)
+            return
+
+        if path == "/api/chat/execute":
+            result = execute_agent_action(
+                order_id=body.get("order_id", "ORD-1001"),
+                action_id=body.get("action_id", "EXECUTE_REFUND"),
+            )
+            self._send_json(result)
+            return
+
+        if path == "/api/chat/reset":
+            self._send_json({"ok": True, "orders": reset_orders()})
             return
 
         self._send_json({"error": "Not Found"}, status=HTTPStatus.NOT_FOUND)
