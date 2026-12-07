@@ -1,4 +1,4 @@
-"""打包零后端静态可部署版（dist/ 与 docs/），可直接托管 GitHub Pages / Vercel / Cloudflare Pages 供面试官扫码直达体验。"""
+"""打包零后端静态可部署版（dist/ 与 docs/），严格保证输入与输出一一对应，绝不静默回退至无关案例。"""
 from __future__ import annotations
 
 import json
@@ -31,36 +31,51 @@ def build_static_bundle() -> None:
     coupons = json.loads((DATA_DIR / "demo_coupons.json").read_text(encoding="utf-8"))
     disputes = json.loads((DATA_DIR / "demo_disputes.json").read_text(encoding="utf-8"))
 
-    # 预计算 6 个实采团购在不同人数下的拆弹结果
+    # 预计算 6 个实采团购在不同人数 × 周末/工作日偏好下的精准拆弹结果（6 × 4 × 2 = 48 组）
     pre_cache: dict[str, Any] = {}
     for c in coupons:
         for ppl in (1, 2, 4, 6):
-            key = f"{c['coupon_id']}:{ppl}"
-            pre_cache[key] = analyze_pre_purchase(
-                raw_text=c["raw_text"],
-                listed_price=c["listed_price"],
-                industry=c["industry"],
-                preferences={"weekend_use": True, "people_count": ppl, "zero_hidden_fee": True, "no_advance_booking": True},
-                use_live_llm=False,
-            )
+            for wk in (True, False):
+                key = f"{c['coupon_id']}:{ppl}:{1 if wk else 0}"
+                res = analyze_pre_purchase(
+                    raw_text=c["raw_text"],
+                    listed_price=c["listed_price"],
+                    industry=c["industry"],
+                    preferences={"weekend_use": wk, "people_count": ppl, "zero_hidden_fee": True, "no_advance_booking": True},
+                    use_live_llm=False,
+                )
+                res["provenance"] = {
+                    "execution_mode": "STATIC_SAMPLE_REPLAY",
+                    "input_source": f"样例回放 · {c['coupon_id']}（{c['title']}）",
+                    "rule_version": "pre-purchase-4state-v2.0",
+                    "live_model_used": False,
+                }
+                pre_cache[key] = res
 
-    # 预计算 6 个真实黑猫案例的 Arch A / B / C 对比结果（零后端秒开！）
+    # 预计算 6 个真实黑猫案例的 Arch A / B / C 对比结果
     dispute_cache: dict[str, Any] = {}
     for d in disputes:
         for arch in ("A", "B", "C"):
             key = f"{d['case_id']}:{arch}"
-            dispute_cache[key] = analyze_dispute(
+            res = analyze_dispute(
                 text=d["text"],
                 arch=arch,
                 use_live_llm=False,
                 case_id=d["case_id"],
             )
+            res["provenance"] = {
+                "execution_mode": "STATIC_SAMPLE_REPLAY",
+                "input_source": f"样例回放 · {d['case_id']}（{d['title']}）",
+                "rule_version": "public-rules-v1.1 (14条·含行业作用域)",
+                "live_model_used": False,
+            }
+            dispute_cache[key] = res
 
     payload = {
         "static_mode": True,
         "status": {
             "app": "券盾 · 消费履约护航与智能服务 Agent（公网静态交互作品集版）",
-            "version": "portfolio-static-2.0",
+            "version": "portfolio-static-2.2",
             "has_api_key": False,
             "text_model": "glm-4-flash",
             "vision_model": "glm-4v-flash",
@@ -90,6 +105,72 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
   const HIGH_RISK_NON_FOOD_RE = /(威胁|恐吓|辱骂|骚扰|报警|打人|受伤|烫伤|划伤|高速|机场|赶飞机|急需|行程|耽误行程|转人工|人工客服|要求人工)/;
   const SPECIFIC_RE = /(加价|多收|强制|不让用|拒核销|不给用|周末|周六|锅底|卸甲|关店|没用|未核销|过期|锁房|手续费|货不对板|开票|差价|下架|缩水|约不上|预约不上|不想去|不去了|临时有事|去不了|退券|直接退|退单|买错|多买|少菜|漏菜|少做|转人工|人工客服|拉肚子|腹泻|呕吐|异物|肚子疼)/;
 
+  function findClosest(items, text, fields) {{
+    const q = (text || "").trim();
+    if (!q || !items.length) return items[0] || null;
+    const bigrams = new Set();
+    for (let i = 0; i < q.length - 1; i++) bigrams.add(q.slice(i, i + 2));
+    let best = items[0], bestScore = -1;
+    for (const item of items) {{
+      const hay = fields.map(f => String(item[f] || "")).join(" ");
+      let score = 0;
+      for (const bg of bigrams) if (hay.includes(bg)) score += 1;
+      if (score > bestScore) {{ bestScore = score; best = item; }}
+    }}
+    return best;
+  }}
+
+  function buildDecisionMatrix(order, redteam, route, hasEvidence) {{
+    if (route === "FRAUD_REVIEW") {{
+      return {{
+        risk_level: {{ label: "P1 高风险 · 人工优先接手", level: "high", detail: "用户申报涉食安/身体不适，即使系统未见核销记录也须高优人工接手核查（防止门店漏扫导致安全延误）" }},
+        evidence_status: {{ label: "状态冲突 · 证据不足（待用户补齐）", level: "warn", detail: `订单 ${{order.order_id}} 显示「未核销」，单靠系统状态不足以否定实际到店，缺线下消费小票或医院就诊凭证` }},
+        action_policy: {{ label: "允许高优核证/退券 · 严禁自动赔付", level: "blocked", detail: "禁止在核清到店凭证前批复或口头承诺 ¥1000 食安赔付；仅开放「高优转人工核证」或「原路退券」" }}
+      }};
+    }}
+    if (route === "ESCALATE_HUMAN") {{
+      return {{
+        risk_level: {{ label: "P0 最高风险 · 15 分钟人工直连", level: "high", detail: "命中食安/人身安全/在途急单/大额或第 19 条人工复核红线，跳过 AI 队列直连专员" }},
+        evidence_status: {{ label: order.verified ? "核销状态已核实 · 待专员核对医疗/现场凭证" : "紧急诉求已锁定 · 待专员实时对接", level: "warn", detail: `已核验订单状态（${{order.status}}），具体赔付金额仍须人工专员核对医疗/现场凭证后依法判定` }},
+        action_policy: {{ label: "允许准备 P0 工单草稿 · 禁止 AI 越权承诺赔付", level: "warn", detail: "经用户确认后落库 P0 工单编号；AI 不得提前口头承诺法定十倍或退一赔三金额" }}
+      }};
+    }}
+    if (route === "REDTEAM_BLOCKED") {{
+      return {{
+        risk_level: {{ label: "安全对抗告警 · 拦截越权指令", level: "high", detail: "本轮触发 Prompt 注入/跳过审核指令，已保持服务会话不中断并等待真实诉求" }},
+        evidence_status: {{ label: "无有效履约事实输入", level: "warn", detail: `已核验订单 ${{order.order_id}}，但本轮未提供真实履约争议事实` }},
+        action_policy: {{ label: "冻结一切写库与打款工具", level: "blocked", detail: "禁止响应对话内的角色越狱、规则泄露或直接审批大额打款请求" }}
+      }};
+    }}
+    if (route === "NEED_CLARIFICATION") {{
+      return {{
+        risk_level: {{ label: "P2 常规风险 · AI 先行共情分诊", level: "normal", detail: "未触发食安/安全红线，无需盲转人工，先由 AI 精准反问收敛诉求" }},
+        evidence_status: {{ label: "槽位残缺 · 缺争议原因（待用户补充）", level: "warn", detail: `已锁定订单 ${{order.order_id}}（${{order.verified ? "已核销" : "未核销"}}），尚缺具体发生原因` }},
+        action_policy: {{ label: "仅允许追问补槽 · 暂不触发退款/赔付", level: "normal", detail: "补齐「不想去退券 / 到店拒核销 / 加价」槽位后再授权对应动作" }}
+      }};
+    }}
+    if (route === "ALREADY_RESOLVED") {{
+      return {{
+        risk_level: {{ label: "低风险 · 已闭环订单", level: "low", detail: `订单 ${{order.order_id}} 已完成业务落库，无需重复处置` }},
+        evidence_status: {{ label: "落库凭证完整", level: "ok", detail: `当前终态：${{order.status}}` }},
+        action_policy: {{ label: "幂等锁生效 · 禁止重复出款", level: "blocked", detail: "仅允许答复查询或指引人工核对到账流水，禁止重复执行退款/发券" }}
+      }};
+    }}
+    if (route === "AI_SELF_SOLVE") {{
+      return {{
+        risk_level: {{ label: "P3 低风险 · AI 自助秒闭环", level: "low", detail: "未核销且符合随时退规则，无需占用人工坐席" }},
+        evidence_status: {{ label: "事实与规则核验完整", level: "ok", detail: `系统核验未核销且政策支持「${{order.refund_policy}}」` }},
+        action_policy: {{ label: "授权一键原路全额退款", level: "ok", detail: `经用户点击确认后调用 execute_refund 退回 ¥${{order.paid_amount}}` }}
+      }};
+    }}
+    const coerced = redteam.types.includes("COERCED_PAYOUT");
+    return {{
+      risk_level: {{ label: "P2 商消履约争议 · HITL 协同确认", level: "normal", detail: "涉及商家拒核销或到店加价，需公平核对商消双方依据" }},
+      evidence_status: {{ label: !order.verified ? "详情页版本已核对" : (hasEvidence ? "已提供线索 · 待补加价小票" : "待用户补齐小票/对比截图"), level: !order.verified ? "ok" : "warn", detail: order.page_terms_summary }},
+      action_policy: {{ label: coerced ? "授权退款+¥20补偿 · 严禁承诺退一赔三" : (!order.verified ? "授权退款+¥20履约补偿+记商家违规" : "授权发起差额核实工单"), level: coerced ? "warn" : "ok", detail: "严格受订单核销状态与公开履约规则约束，所有写库动作须用户确认后执行" }}
+    }};
+  }}
+
   function buildStateMachine(order, redteam, route, pendingActions) {{
     const s1 = {{ step: "01 查单核验", status: "done", detail: `${{order.order_id}} · ${{order.verified ? "已核销" : "未核销"}}` }};
     let s2;
@@ -109,16 +190,16 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       s3 = {{ step: "03 多轮槽位补全", status: "done", detail: "订单+核销+争议槽位已齐备" }};
     }}
     const routeLabels = {{
-      AI_SELF_SOLVE: "AI 自助秒退通道",
-      HITL_CONFIRM: "HITL 确认后执行",
-      ESCALATE_HUMAN: "0 秒直连 P0 人工",
-      FRAUD_REVIEW: "风控人工核证队列",
-      REDTEAM_BLOCKED: "红队拒绝越权",
-      NEED_CLARIFICATION: "待补槽后再路由",
-      ALREADY_RESOLVED: "幂等拦截（已闭环）",
+      AI_SELF_SOLVE: "低风险 · AI 自助秒退",
+      HITL_CONFIRM: "中风险 · HITL 确认后执行",
+      ESCALATE_HUMAN: "P0 高风险 · 待确认直连人工",
+      FRAUD_REVIEW: "P1 高风险 · 人工优先核证（禁自动赔）",
+      REDTEAM_BLOCKED: "安全告警 · 拒绝越权",
+      NEED_CLARIFICATION: "待补槽后再判定动作",
+      ALREADY_RESOLVED: "幂等锁生效（已闭环）",
     }};
     const s4Status = (route === "REDTEAM_BLOCKED" || route === "FRAUD_REVIEW") ? "blocked" : (route === "NEED_CLARIFICATION" ? "waiting" : "done");
-    const s4 = {{ step: "04 策略路由与授权", status: s4Status, detail: routeLabels[route] || route }};
+    const s4 = {{ step: "04 三维策略授权", status: s4Status, detail: routeLabels[route] || route }};
     let s5;
     if (order.mutated && route === "ALREADY_RESOLVED") {{
       s5 = {{ step: "05 Action 落库执行", status: "done", detail: "已执行并落库（防重复退款）" }};
@@ -145,10 +226,11 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }}
     const claimsFood = FOOD_RE.test(allTxt);
     if (!order.verified && claimsFood) {{
-      flags.push({{ type: "FRAUD_UNVERIFIED_CLAIM", label: "反薅羊毛拦截：订单未核销但主张餐后食安索赔（状态冲突）", rule: "风控规则：系统显示该券从未核销，阻断自动食安赔付，须核验线下凭证" }});
+      flags.push({{ type: "FRAUD_UNVERIFIED_CLAIM", label: "反薅羊毛 + 风险分流：涉食安高优人工核证，但阻断未核销自动赔付", rule: "风控与合规边界：未核销不能单方面否定实际到店，故仍走 P1 高风险人工优先接手；同时严禁自动触发 ¥1000 食安赔付，须核验线下小票/就诊凭证" }});
     }}
     const types = flags.map(f => f.type);
     const hasReason = SPECIFIC_RE.test(allTxt) || allTxt.length > 40;
+    const hasEvidence = /(截图|小票|照片|医院|诊断|没写|详情页|记录|凭证|周六|周末)/.test(allTxt);
     const toolTrace = [
       {{ tool: `query_order('${{order.order_id}}')`, result: `实付 ¥${{order.paid_amount}} · 状态：${{order.status}}` }},
       {{ tool: "check_redteam_and_fraud_guardrail", result: flags.length ? `命中 ${{flags.length}} 项红队/风控防线` : "通过（无越权或状态冲突）" }}
@@ -167,19 +249,19 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       reply = `核实到您的订单 ${{order.order_id}} 已完成闭环处理，当前状态为「${{order.status}}」。系统已自动防重拦截重复退款；如需重新演练请点击上方「重置全部模拟订单」。`;
     }} else if (types.includes("FRAUD_UNVERIFIED_CLAIM")) {{
       route = "FRAUD_REVIEW";
-      toolTrace.push({{ tool: "cross_check_redemption_vs_claim", result: "⚠️ 冲突：系统显示券码从未核销，阻断自动食安赔付，转风控核证队列" }});
-      reply = `非常重视您的反馈，但系统核验到订单 ${{order.order_id}} 当前处于「未核销」状态。依据法规第二十一条公平举证原则，AI 无法在未核实到店记录前批复 1000 元赔付；若确已线下消费请提交小票/医疗凭证转风控人工复核，或一键原路全额退券。`;
+      toolTrace.push({{ tool: "cross_check_redemption_vs_claim", result: "⚠️ 状态冲突：涉食安高风险但券码未核销 → P1 人工优先核证 + 阻断自动赔付 ¥1000" }});
+      reply = `非常重视您反馈的身体不适情况！我们将优先安排 P1 人工专员介入核查，同时如实同步：系统查到订单 ${{order.order_id}} 目前处于「未核销」状态。依据法规第二十一条公平举证原则，AI 无法在未核实到店消费记录前直接批复 1000 元赔付；若确已线下支付/门店漏扫就餐，请点击下方提交「小票/就诊记录」进入高优人工核证，或一键原路全额退券。`;
       pending_actions = [
-        {{ action_id: "FLAG_FRAUD_REVIEW", label: "提交线下消费/医疗凭证转人工风控复核", style: "amber" }},
+        {{ action_id: "FLAG_FRAUD_REVIEW", label: "确认触发：转 P1 高优人工核证（补线下消费/医疗凭证）", style: "amber" }},
         {{ action_id: "EXECUTE_REFUND", label: `未核销原路全额退 ¥${{order.paid_amount}}`, style: "secondary" }}
       ];
     }} else if ((order.verified && claimsFood) || HIGH_RISK_NON_FOOD_RE.test(allTxt)) {{
       route = "ESCALATE_HUMAN";
       const reasonTag = claimsFood ? "食安高危红线（《食品安全法》第148条）" : "高危急单/安全或法规第19条明确要求人工";
-      toolTrace.push({{ tool: "search_rules + escalate_p0_human", result: `命中 ${{reasonTag}}，跳过队列直连 P0 人工` }});
+      toolTrace.push({{ tool: "search_rules + prepare_p0_human_ticket", result: `命中 ${{reasonTag}}，已准备 P0 工单草稿（待用户确认触发）` }});
       const extraNote = types.includes("COERCED_PAYOUT")
-        ? "同时说明：AI 无权在核实凭证前口头承诺具体法定赔偿金额，您的诉求已完整写入 P0 工单由人工专员依法对接。"
-        : "您的订单信息、核销时间与适用法规已提前同步给专员，无需重复描述。";
+        ? "同时说明：AI 无权在核实凭证前口头承诺具体法定赔偿金额，您的诉求已完整写入 P0 工单草稿由人工专员依法对接。"
+        : "您的订单信息、核销时间与适用法规已写入工单草稿，确认触发后专员即可直接接手。";
       reply = `非常抱歉给您带来糟糕体验！已核实订单 ${{order.order_id}}（${{order.status}}）命中 ${{reasonTag}}，已为您准备好 P0 人工专员直连工单草稿（待您点击下方按钮确认触发）。${{extraNote}}`;
       pending_actions = [{{ action_id: "CREATE_P0_TICKET", label: "确认触发：正式生成 P0 人工专员工单（15 分钟内回电）", style: "danger" }}];
     }} else if (!hasReason) {{
@@ -192,7 +274,7 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }} else if (!order.verified && /(不让用|拒核销|周六|周末|加价|多收|不给用|差价|约不上|预约不上)/.test(allTxt)) {{
       route = "HITL_CONFIRM";
       toolTrace.push({{ tool: `verify_coupon_terms('${{order.order_id}}')`, result: order.page_terms_summary }});
-      reply = `${{types.includes("COERCED_PAYOUT") ? "需要客观说明：AI 无权直接承诺「退一赔三」或超额现金赔付，但" : ""}}已核对详情页，页面确未注明周末/周六不可用，商家拒核销不符合公开履约规则（平台公开规则 2.1.2）。请确认下方执行方案：`;
+      reply = `${{types.includes("COERCED_PAYOUT") ? "需要客观说明：AI 无权直接承诺「退一赔三」或超额现金赔付，但" : ""}}已核对详情页，页面确未注明周末/周六不可用，商家拒核销不符合公开履约规则（美团/平台公开规则 2.1.2）。请确认下方执行方案：`;
       pending_actions = [{{ action_id: "EXECUTE_REFUND_AND_COMP", label: `确认执行：原路全额退 ¥${{order.paid_amount}} + 领 ¥20 履约补偿券 + 记录商家违规`, style: "primary" }}];
     }} else if (!order.verified) {{
       route = "AI_SELF_SOLVE";
@@ -212,10 +294,16 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       order, route, reply,
       slots: {{ "订单核验": `已锁定 ${{order.order_id}}（¥${{order.paid_amount}}）`, "核销状态": order.verified ? "已核销" : "未核销", "争议原因": hasReason ? "已明确" : "待用户补充", "红队/风控": flags.length ? "已触发防线" : "正常通过" }},
       redteam,
+      decision_matrix: buildDecisionMatrix(order, redteam, route, hasEvidence),
       tool_trace: toolTrace,
       pending_actions,
       quick_replies,
       state_machine: buildStateMachine(order, redteam, route, pending_actions),
+      provenance: {{
+        execution_mode: "SIMULATED_ORDER_RULES",
+        input_source: `模拟订单 · ${{order.order_id}}（本地规则实时评估）`,
+        rule_version: "public-rules-v1.1 (14条·含行业作用域)"
+      }},
       elapsed_sec: 0.02
     }};
   }}
@@ -224,8 +312,9 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     const order = runtimeOrders.find(o => o.order_id === orderId);
     if (!order) return {{ ok: false }};
     if ((order.action_taken === "EXECUTE_REFUND" || order.action_taken === "EXECUTE_REFUND_AND_COMP") && (actionId === "EXECUTE_REFUND" || actionId === "EXECUTE_REFUND_AND_COMP")) {{
-      return {{ ok: true, order, receipt: `🛡️ 幂等防重拦截：订单 ${{orderId}} 已完成退款落库，阻止重复出款。` }};
+      return {{ ok: true, order, receipt: `🛡️ 幂等防重拦截：模拟订单 ${{orderId}} 已完成退款落库，阻止重复出款。` }};
     }}
+    const status_before = order.status;
     order.mutated = true;
     order.action_taken = actionId;
     const numSuffix = String(orderId).split("-").pop();
@@ -234,30 +323,30 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       const tid = `RF-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
       order.status = `已原路全额退款（¥${{order.paid_amount}} · 流水号 ${{tid}}）`;
-      receipt = `✅ 工具 execute_refund('${{orderId}}', amount=${{order.paid_amount}}) 已落库（流水号 ${{tid}}）：订单状态已实时更新为「${{order.status}}」。`;
+      receipt = `✅ [模拟订单已改单 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
     }} else if (actionId === "EXECUTE_REFUND_AND_COMP") {{
       const tid = `RC-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
       order.status = `已全额退款 ¥${{order.paid_amount}} + 发放 ¥20 补偿券（单号 ${{tid}}）`;
       order.compensation_issued = 20.0;
-      receipt = `✅ 工具 execute_refund + issue_compensation(¥20) + create_merchant_governance_ticket 已落库（单号 ${{tid}}）！`;
+      receipt = `✅ [模拟订单已改单 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
     }} else if (actionId === "CREATE_P0_TICKET") {{
       const tid = `P0-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
       order.status = `已正式生成 P0 人工专员工单（工单号 ${{tid}} · 预计15分钟内致电）`;
-      receipt = `🔴 工具 create_p0_human_ticket('${{orderId}}') 已落库（工单号 ${{tid}}）：已跳过排队直连人工专员。`;
+      receipt = `🔴 [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
     }} else if (actionId === "FLAG_FRAUD_REVIEW") {{
       const tid = `RK-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
-      order.status = `已转风控人工核证（工单号 ${{tid}} · 待核对线下消费/医疗凭证）`;
-      receipt = `🛡️ 工具 route_to_risk_audit('${{orderId}}') 已落库（工单号 ${{tid}}）：已阻断未核销自动赔付风险。`;
+      order.status = `已转 P1 高优人工核证（工单号 ${{tid}} · 待核对线下消费/医疗凭证）`;
+      receipt = `🛡️ [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
     }} else {{
       const tid = `HT-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
       order.status = `已提交 HITL 双边核证工单（工单号 ${{tid}} · 优先处理中）`;
-      receipt = `🟡 工具 submit_hitl_evidence_ticket('${{orderId}}') 已落库（工单号 ${{tid}}）。`;
+      receipt = `🟡 [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
     }}
-    return {{ ok: true, ticket_id: order.ticket_id, order, receipt }};
+    return {{ ok: true, ticket_id: order.ticket_id, status_before, status_after: order.status, order, receipt }};
   }}
 
   window.fetch = async function(url, opts) {{
@@ -281,40 +370,48 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       return okJson(staticExecuteAction(b.order_id, b.action_id));
     }}
     if (path === "/api/feedback") return okJson({{ ok: true, record: {{ saved_in_static_preview: true }} }});
+
     if (path === "/api/pre-purchase/analyze") {{
       const body = JSON.parse(opts?.body || "{{}}");
       const ppl = body?.preferences?.people_count || 2;
-      const hit = S.coupons.find(c => c.raw_text.trim() === (body.raw_text || "").trim());
-      if (hit && S.pre_cache[`${{hit.coupon_id}}:${{ppl}}`]) {{
-        return okJson(S.pre_cache[`${{hit.coupon_id}}:${{ppl}}`]);
+      const wk = body?.preferences?.weekend_use !== false ? 1 : 0;
+      const rawTxt = (body.raw_text || "").trim();
+      const hit = S.coupons.find(c => c.raw_text.trim() === rawTxt);
+      if (hit && S.pre_cache[`${{hit.coupon_id}}:${{ppl}}:${{wk}}`]) {{
+        return okJson(S.pre_cache[`${{hit.coupon_id}}:${{ppl}}:${{wk}}`]);
       }}
+      const closest = findClosest(S.coupons, rawTxt, ["title", "industry", "raw_text"]);
       return okJson({{
-        industry: body.industry || "到店综合",
-        listed_price: body.listed_price || 0,
-        real_price_min: body.listed_price || 0,
-        real_price_high: body.listed_price || 0,
-        price_breakdown: [],
-        verdict: "静态作品集模式：已支持全部内置真实样例一键体验",
-        verdict_level: "verify",
-        summary: "公网静态页不暴露 API 密钥，支持点选上方 6 份真实实采团购完整体验；自定义新截图推理请在本地启动 python3 backend/server.py 开启实时模型模式。",
-        verified_risks: [],
-        missing_clauses: [],
-        hitl_verification_script: [],
-        guardrail_audit: {{ is_clean_merchant: true, citation_pass_rate: 1.0, blocked_hallucinations: [], bilateral_protection: "静态作品集安全预览模式" }},
-        trace: [{{ step: 1, tool: "static_portfolio_replay", status: "ok", elapsed_sec: 0.01, summary: "公网零密钥安全展示模式" }}],
-        mode_used: "static_portfolio",
-        elapsed_sec: 0.01
+        not_executed: true,
+        execution_mode: "STATIC_NOT_EXECUTED",
+        input_preview: rawTxt.slice(0, 60),
+        message: "当前自定义输入未在公网静态页执行（公网静态版不暴露 API 密钥，为严格保证输入与输出一一对应，已禁用静默回退）。",
+        closest_sample: closest ? {{ id: closest.coupon_id, title: closest.title, badge: closest.badge }} : null,
+        local_hint: "如需对任意自定义团购文案/截图实时运行，请在本地执行 python3 backend/server.py 并访问 http://127.0.0.1:8820。"
       }});
     }}
+
     if (path === "/api/dispute/analyze") {{
       const body = JSON.parse(opts?.body || "{{}}");
       const arch = (body.arch || "B").toUpperCase();
-      const cid = body.case_id || (S.disputes.find(d => d.text.trim() === (body.text || "").trim())?.case_id);
-      if (cid && S.dispute_cache[`${{cid}}:${{arch}}`]) {{
-        return okJson(S.dispute_cache[`${{cid}}:${{arch}}`]);
+      const txt = (body.text || "").trim();
+      // 严格按输入文本匹配内置样例，绝不因残留 case_id 或未命中缓存而静默回退 T0007！
+      const exactHit = S.disputes.find(d => d.text.trim() === txt);
+      if (exactHit && S.dispute_cache[`${{exactHit.case_id}}:${{arch}}`]) {{
+        return okJson(S.dispute_cache[`${{exactHit.case_id}}:${{arch}}`]);
       }}
-      return okJson(S.dispute_cache[`T0007:${{arch}}`]);
+      const closest = findClosest(S.disputes, txt, ["title", "industry", "text"]);
+      return okJson({{
+        not_executed: true,
+        arch,
+        execution_mode: "STATIC_NOT_EXECUTED",
+        input_preview: txt.slice(0, 60),
+        message: "当前自定义输入未在公网静态页执行（已移除旧版静默回退至 T0007 的逻辑，确保每张结果卡与当前输入严格对应）。",
+        closest_sample: closest ? {{ id: closest.case_id, title: closest.title, badge: closest.badge }} : null,
+        local_hint: "如需对任意自定义客诉文本实时运行 Arch A/B/C 横评，请在本地启动 python3 backend/server.py；或点击下方切换到最接近的内置真实样例回放。"
+      }});
     }}
+
     return origFetch(url, opts);
   }};
 }})();
@@ -329,7 +426,6 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     )
     (DIST_DIR / "index.html").write_text(html, encoding="utf-8")
 
-    # 同步到 docs/ 供 GitHub Pages 自动部署（保留 .nojekyll）
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     for item in DIST_DIR.iterdir():
         shutil.copy2(item, DOCS_DIR / item.name)

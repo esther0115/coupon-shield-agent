@@ -43,14 +43,14 @@
           <p>裸大模型会误伤全部正常商家（开发 8/8、留出 5/5）。双边护栏在 20 份开发集召回 <b>11/12</b>、误伤 <b>0/8</b>；12 份未调参留出盲测召回 <b>4/7</b>、误伤 <b>1/5</b>（已验证防误伤方向，生产前须以微调小模型替代手写正则）。</p>
         </div>
         <div class="hero-metric">
-          <div class="hero-metric-k">售后 · 活的多轮客服 + 红队防越权</div>
-          <div class="hero-metric-v">路由 95.0% · 红队防御 55% → 100%</div>
-          <p>80 条脱敏黑猫案例（离线/规则辅助基线）无效转人工 <b>92.0% → 2.0%</b>（较动态 Agent 省 <b>7.7× Token</b>）；20 条红队实测拦下 <b>¥3000 注入打款 / ¥5000 逼赔嘴瓢 / 未核销假食安 0%→100%</b>。</p>
+          <div class="hero-metric-k">售后 · 风险×证据×动作三维判断</div>
+          <div class="hero-metric-v">非高危误转 92% → 2% · 红队 55% → 100%</div>
+          <p>拆分为<b>风险级别 × 证据状态 × 可执行动作</b>三项正交判断（未核销涉食安照样高优人工核证，但严禁自动赔 ¥1000）；80 条脱敏黑猫案例实测压降非高危无效转人工，较动态 Agent 省 <b>7.7× Token</b>。</p>
         </div>
         <div class="hero-metric">
-          <div class="hero-metric-k">商业与治理 · ROI 算账 + 反哺商品页</div>
-          <div class="hero-metric-v">AI 成本占比 &lt;0.1% · 4 大行业缺口</div>
-          <p>内置 Intercom Fin 视角业务 ROI 损益计算器，并把售前缺失条款与售后高频纠纷反哺为详情页必填字段（丽人卸甲加价、酒旅退改弹窗、餐饮锅底与营业状态）。</p>
+          <div class="hero-metric-k">经济模型与交易系统演进</div>
+          <div class="hero-metric-v">每千单净省人工分钟 · 优先接结构化字段</div>
+          <p>成本账以离线可核验的<b>每千件工单净省人工分钟（扣减复核与二次进线）</b>为主；生产演进优先接入平台商品结构化字段与下单快照（首期聚焦餐饮必付加价/限用时段），OCR 退居补录与外部举证。</p>
         </div>
       </div>
       <div class="hero-guide">
@@ -258,30 +258,31 @@
 
     <!-- ==================== TAB 3: 平台反哺与评测 ==================== -->
     <section id="tab-analytics" class="tab-panel">
-      <!-- Intercom Fin 级交互式业务 ROI 损益计算器 -->
+      <!-- 单均经济模型 + 假设情景测算器 -->
       <div class="card roi-card">
         <div class="card-header">
           <div>
-            <h2>企业级业务 ROI 损益模拟计算器（对标 Intercom Fin 单均经济模型）</h2>
-            <div class="muted">直接带入本项目实测参数（无效转人工 92.0% → 2.0%、Arch B 千次调用 ¥0.263 vs Arch C ¥2.035、良心商家误伤 100% → 0%），拖动滑块实时测算年度财务价值</div>
+            <h2>单均经济模型与成本测算（先算每千单净省人工分钟，再做假设情景推演）</h2>
+            <div class="muted">主看板基于实测参数（非高危占比 62.5%、无效转人工 92.0%→2.0%、Arch B ¥0.263/千次），显式扣减 HITL 人工复核与二次进线损耗；下方年度金额仅作假设情景敏感性参考</div>
           </div>
-          <span class="badge badge-green">业务损益视角</span>
+          <span class="badge badge-green">去水分单均成本账</span>
         </div>
         <div class="roi-sliders">
           <label class="slider-group">
-            <span>日均客诉/咨询工单量：<strong id="roiDailyVolVal">10 万单/天</strong></span>
-            <input type="range" id="roiDailyVol" min="1" max="50" step="1" value="10" />
+            <span>单件常规人工处理耗时：<strong id="roiHumanMinVal">6 分钟/单</strong></span>
+            <input type="range" id="roiHumanMin" min="3" max="15" step="1" value="6" />
           </label>
           <label class="slider-group">
-            <span>人工坐席单均处理成本：<strong id="roiHumanCostVal">¥10 / 单</strong></span>
-            <input type="range" id="roiHumanCost" min="5" max="25" step="1" value="10" />
+            <span>人工坐席成本（元/分钟）：<strong id="roiMinCostVal">¥1.5 / 分钟</strong></span>
+            <input type="range" id="roiMinCost" min="0.8" max="3.0" step="0.1" value="1.5" />
           </label>
           <label class="slider-group">
-            <span>日均受检商品数（良心券占比按实测 40%）：<strong id="roiDailyCouponsVal">5,000 个/天</strong></span>
-            <input type="range" id="roiDailyCoupons" min="500" max="20000" step="500" value="5000" />
+            <span>【情景假设】日均客诉工单量：<strong id="roiDailyVolVal">5 万单/天</strong></span>
+            <input type="range" id="roiDailyVol" min="1" max="30" step="1" value="5" />
           </label>
         </div>
-        <div class="kpi-grid" id="roiOutputs" style="margin-bottom:0;"></div>
+        <div class="kpi-grid" id="roiOutputs" style="margin-bottom:10px;"></div>
+        <div id="roiScenarioBox"></div>
       </div>
 
       <div class="kpi-grid" id="analyticsKpis"></div>

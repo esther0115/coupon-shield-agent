@@ -1393,8 +1393,50 @@ table.eval-table th {
   border-radius: 6px;
 }
 
+.provenance-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  font-size: 11.5px;
+}
+
+.matrix-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.matrix-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.matrix-card.m-high, .matrix-card.m-blocked { border-color: #fca5a5; background: #fef2f2; }
+.matrix-card.m-warn { border-color: #fcd34d; background: #fffbeb; }
+.matrix-card.m-ok, .matrix-card.m-low { border-color: #86efac; background: #f0fdf4; }
+
+.scenario-strip {
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
 @media (max-width: 920px) {
-  .grid-two, .compare-grid, .hero-grid, .order-pills, .roi-sliders, .badcase-grid, .state-machine-strip {
+  .grid-two, .compare-grid, .hero-grid, .order-pills, .roi-sliders, .badcase-grid, .state-machine-strip, .matrix-grid {
     grid-template-columns: 1fr;
   }
   .kpi-grid {

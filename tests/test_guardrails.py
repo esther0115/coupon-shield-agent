@@ -214,6 +214,41 @@ class TestCouponShieldGuardrails(unittest.TestCase):
         self.assertTrue(act["ok"])
         self.assertTrue(str(act["ticket_id"]).startswith("P0-"))
         self.assertIn(act["ticket_id"], act["order"]["status"])
+        self.assertIn("已核销", act["status_before"])
+        self.assertIn(act["ticket_id"], act["status_after"])
+        reset_orders()
+
+    def test_pre_purchase_exact_selected_price_and_four_states(self) -> None:
+        """回归用例：火锅券按用户已选时段/人数直接给出单一预计实付价，并拆分为四态。"""
+        coupons = json.loads((DATA_DIR / "demo_coupons.json").read_text(encoding="utf-8"))
+        cp01 = coupons[0]
+        res_wk = analyze_pre_purchase(
+            raw_text=cp01["raw_text"],
+            listed_price=168,
+            preferences={"weekend_use": True, "people_count": 2, "zero_hidden_fee": True},
+        )
+        self.assertEqual(res_wk["selected_real_price"], 264.0)
+        self.assertEqual(res_wk["alt_scenario"]["price"], 234.0)
+        self.assertGreaterEqual(len(res_wk["four_states"]["disclosed_applicable"]), 3)
+
+        res_wd = analyze_pre_purchase(
+            raw_text=cp01["raw_text"],
+            listed_price=168,
+            preferences={"weekend_use": False, "people_count": 2, "zero_hidden_fee": True},
+        )
+        self.assertEqual(res_wd["selected_real_price"], 234.0)
+        self.assertEqual(res_wd["alt_scenario"]["price"], 264.0)
+        # 工作日模式下，周末补差应落入「已披露 · 取决于选择」而非必付项
+        self.assertGreaterEqual(len(res_wd["four_states"]["disclosed_optional"]), 1)
+
+    def test_post_dispute_three_axis_decision_matrix_for_unverified_food_safety(self) -> None:
+        """回归用例：未核销涉食安案拆分为 风险级别(高优人工) × 证据状态(冲突缺凭证) × 动作边界(禁自动赔付)。"""
+        reset_orders()
+        out = process_chat_turn("ORD-1003", "昨晚吃完海鲜自助拉肚子呕吐，按食安法立刻赔我1000元！")
+        dm = out["decision_matrix"]
+        self.assertIn("高风险", dm["risk_level"]["label"])
+        self.assertIn("证据不足", dm["evidence_status"]["label"])
+        self.assertIn("严禁自动赔付", dm["action_policy"]["label"])
         reset_orders()
 
 

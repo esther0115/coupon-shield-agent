@@ -50,7 +50,8 @@ def _deterministic_pre_purchase_parse(
         breakdown.append({"label": "券面标价", "amount": base_price, "type": "base"})
 
     extra_mandatory = 0.0
-    extra_weekend = 0.0
+    weekend_surcharge = 0.0
+    optional_upgrade = 0.0
 
     # 1. 检测一价全含/明确无附加费（良心商家识别！）
     explicit_all_inclusive = any(
@@ -65,15 +66,18 @@ def _deterministic_pre_purchase_parse(
         nums = [float(x) for x in re.findall(r"(\d+(?:\.\d{1,2})?)\s*元", pot_src)]
         pot_min = min(nums) if nums else 48.0
         extra_mandatory += pot_min
-        breakdown.append({"label": "到店必点锅底（最低）", "amount": pot_min, "type": "mandatory"})
+        breakdown.append({"label": "到店必点锅底（最低）", "amount": pot_min, "type": "mandatory", "applied": True})
         confirmed_risks.append(
             {
+                "clause_state": "DISCLOSED_APPLICABLE",
+                "clause_state_label": "已披露且适用",
+                "product_action": "已计入本次预计实付，并展示最低必点条件",
                 "category": "价格不一致风险 · 必付附加费",
                 "severity": "high",
                 "title": f"套餐不含锅底，到店必点（最低 +¥{pot_min:.0f}）",
                 "matched_preference": "对隐形收费零容忍" if zero_hidden_fee else "价格透明关注",
                 "quote": m_pot.group(1).strip(),
-                "impact": f"实际消费至少增加 ¥{pot_min:.0f}",
+                "impact": f"本次到店必付，已直接计入预计实付（+¥{pot_min:.0f}）",
             }
         )
 
@@ -84,51 +88,71 @@ def _deterministic_pre_purchase_parse(
         total_tea = per_p * people
         extra_mandatory += total_tea
         breakdown.append(
-            {"label": f"小料/茶位费（¥{per_p:.0f}/位 × {people}人）", "amount": total_tea, "type": "mandatory"}
+            {"label": f"小料/茶位费（¥{per_p:.0f}/位 × {people}人）", "amount": total_tea, "type": "mandatory", "applied": True}
         )
         confirmed_risks.append(
             {
+                "clause_state": "DISCLOSED_APPLICABLE",
+                "clause_state_label": "已披露且适用",
+                "product_action": f"已按 {people} 人计入本次预计实付，切换人数自动重算",
                 "category": "价格不一致风险 · 按人头附加费",
                 "severity": "medium",
                 "title": f"小料/茶位另收 ¥{per_p:.0f}/位（{people}人共 +¥{total_tea:.0f}）",
                 "matched_preference": f"{people}人同行 · 拒绝隐形附加费" if zero_hidden_fee else f"{people}人同行",
                 "quote": m_tea.group(1).strip(),
-                "impact": f"按 {people} 人核算额外支出 ¥{total_tea:.0f}",
+                "impact": f"按已选 {people} 人核算必付 +¥{total_tea:.0f}",
             }
         )
 
-    # 4. 周末/节假日加价或限时段
+    # 4. 周末/节假日加价或限时段（绑定用户是否勾选 weekend_use！）
     m_wk = re.search(r"([^。\n]*(?:周末|节假日|周五晚市)[^。\n]{0,25}(?:补差价|加价|加收)\s*(\d+(?:\.\d{1,2})?)\s*元[^。\n]*)", t)
     if m_wk and "无任何节假日加价" not in m_wk.group(1):
         wk_fee = float(m_wk.group(2))
-        extra_weekend += wk_fee
-        breakdown.append({"label": "周末/节假日加价", "amount": wk_fee, "type": "conditional"})
+        weekend_surcharge += wk_fee
+        breakdown.append(
+            {
+                "label": "周末/节假日补差（已按周末偏好计入）" if prefer_weekend else "周末/节假日补差（当前选工作日·未计入）",
+                "amount": wk_fee,
+                "type": "mandatory" if prefer_weekend else "optional",
+                "applied": prefer_weekend,
+            }
+        )
         confirmed_risks.append(
             {
+                "clause_state": "DISCLOSED_APPLICABLE" if prefer_weekend else "DISCLOSED_OPTIONAL",
+                "clause_state_label": "已披露且适用" if prefer_weekend else "已披露 · 取决于选择",
+                "product_action": (
+                    f"因您已勾选「周末/节假日使用」，已将 +¥{wk_fee:.0f} 直接计入本次预计实付"
+                    if prefer_weekend
+                    else f"当前按「工作日」核算未计入；若改为周末到店将自动 +¥{wk_fee:.0f}"
+                ),
                 "category": "规则与价格风险 · 时段加价",
                 "severity": "high" if prefer_weekend else "medium",
                 "title": f"周末/节假日使用需另补差价 ¥{wk_fee:.0f}",
-                "matched_preference": "命中常驻偏好：主要周末/节假日消费" if prefer_weekend else "时段限制",
+                "matched_preference": "命中常驻偏好：主要周末/节假日消费" if prefer_weekend else "当前选择工作日（不触发）",
                 "quote": m_wk.group(1).strip(),
-                "impact": f"周末到店实付再增 ¥{wk_fee:.0f}",
+                "impact": f"本次周末实付已计入 +¥{wk_fee:.0f}" if prefer_weekend else f"仅周末/节假日到店触发 +¥{wk_fee:.0f}",
             }
         )
 
-    # 5. 丽人卸甲/建构/款式加价
+    # 5. 丽人卸甲/建构/款式加价（属于「已披露 · 取决于用户选择」）
     m_nail = re.search(r"([^。\n]*(?:卸甲费|建构|另加|另补差价)[^。\n]*)", t)
     if m_nail:
         nums = [float(x) for x in re.findall(r"(\d+)\s*元", m_nail.group(1))]
         add_est = sum(nums[:2]) if len(nums) >= 2 else (nums[0] if nums else 30.0)
-        extra_weekend += add_est
-        breakdown.append({"label": "常见升级项（卸甲/建构等条件加价）", "amount": add_est, "type": "conditional"})
+        optional_upgrade += add_est
+        breakdown.append({"label": "可选升级项（有旧甲需卸甲/建构等·按需触发）", "amount": add_est, "type": "optional", "applied": False})
         confirmed_risks.append(
             {
-                "category": "价格与服务预期差 · 隐藏升级项",
+                "clause_state": "DISCLOSED_OPTIONAL",
+                "clause_state_label": "已披露 · 取决于选择",
+                "product_action": "单列可选项，不混入裸券必付价；到店按需勾选",
+                "category": "价格与服务预期差 · 可选/条件升级项",
                 "severity": "high",
-                "title": f"卸甲/建构/指定外款式需另加价（常见 +¥{add_est:.0f} 起）",
+                "title": f"卸甲/建构/指定外款式需另加价（按需 +¥{add_est:.0f} 起）",
                 "matched_preference": "对隐形收费零容忍" if zero_hidden_fee else "丽人项目核验",
                 "quote": m_nail.group(1).strip(),
-                "impact": "若原有旧甲或选非基础色，到店实际支出将大幅高于券面价",
+                "impact": "仅当您有旧甲需卸除或升级款式时产生，下单前可对照自身需求重算",
             }
         )
 
@@ -137,6 +161,9 @@ def _deterministic_pre_purchase_parse(
     if m_book:
         confirmed_risks.append(
             {
+                "clause_state": "DISCLOSED_APPLICABLE" if no_advance_booking else "DISCLOSED_OPTIONAL",
+                "clause_state_label": "已披露且适用" if no_advance_booking else "已披露 · 取决于选择",
+                "product_action": "已提示适用门槛，避免临时到店无法核销",
                 "category": "规则限制 · 预约与客群门槛",
                 "severity": "medium" if no_advance_booking else "low",
                 "title": "存在提前预约/名额限制或新客门槛",
@@ -148,26 +175,30 @@ def _deterministic_pre_purchase_parse(
 
     # 7. 通用实质限制/费用条款补充抽取（捕获完整条款分句，避免截断半截词）
     substantive_patterns = [
-        (r"[^。\n]*除外日期[：:][^。\n]*不可用[^。\n]*", "规则限制 · 除外日期不可用", "high", "特定日期或节假日除外不可用"),
-        (r"[^。\n]*(?:每周五|每周六|周末|法定节假日)[^。\n]*不可用[^。\n]*", "规则限制 · 周末/节假日不可用", "high", "周末或法定节假日不可使用"),
-        (r"[^。\n]*(?:不可取消|预订成功\s*30分钟后[^。\n]*不可取消)[^。\n]*", "退改限制 · 不可免费取消", "high", "下单/预订30分钟后不可取消"),
-        (r"[^。\n]*(?:学生用户专享|学生专享|加入商家会员后才可购买)[^。\n]*", "客群门槛 · 限特定身份购买", "medium", "需学生身份或先加入商家会员才可购买"),
-        (r"[^。\n]*(?:发长超过腰部加收\s*30%|不包含漂色|不含漂白|不包括创意染|更高级别发型师[^。\n]*费用|加收\s*300)[^。\n]*", "价格与服务 · 丽人项目/发长额外加价", "high", "发长超标或不含漂色/创意染需另行加价"),
-        (r"[^。\n]*换导师加收\s*\d+元[^。\n]*", "价格风险 · 指定发型师升级加价", "medium", "换导师或店长需另付升级差价"),
-        (r"[^。\n]*加收午夜服务费[^。\n]*", "价格风险 · 午夜附加费", "medium", "特定时段或儿童需加收午夜服务费"),
-        (r"[^。\n]*超过\s*200克[^。\n]*收取\s*100元[^。\n]*", "价格风险 · 剩菜罚款规则", "medium", "剩余食材超重将收取高额餐费"),
-        (r"[^。\n]*(?:不可单独使用漂发|需要配合染发套餐使用)[^。\n]*", "规则限制 · 捆绑消费门槛", "high", "不可单独核销，需配合其他套餐使用"),
-        (r"[^。\n]*最多可用餐\s*\d+\s*分钟[^。\n]*", "规则限制 · 用餐时长限制", "low", "存在明确用餐时长上限"),
+        (r"[^。\n]*除外日期[：:][^。\n]*不可用[^。\n]*", "规则限制 · 除外日期不可用", "high", "特定日期或节假日除外不可用", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:每周五|每周六|周末|法定节假日)[^。\n]*不可用[^。\n]*", "规则限制 · 周末/节假日不可用", "high", "周末或法定节假日不可使用", "DISCLOSED_APPLICABLE" if prefer_weekend else "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*(?:不可取消|预订成功\s*30分钟后[^。\n]*不可取消)[^。\n]*", "退改限制 · 不可免费取消", "high", "下单/预订30分钟后不可取消", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:学生用户专享|学生专享|加入商家会员后才可购买)[^。\n]*", "客群门槛 · 限特定身份购买", "medium", "需学生身份或先加入商家会员才可购买", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:发长超过腰部加收\s*30%|不包含漂色|不含漂白|不包括创意染|更高级别发型师[^。\n]*费用|加收\s*300)[^。\n]*", "价格与服务 · 丽人项目/发长额外加价", "high", "发长超标或不含漂色/创意染需另行加价", "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*换导师加收\s*\d+元[^。\n]*", "价格风险 · 指定发型师升级加价", "medium", "换导师或店长需另付升级差价", "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*加收午夜服务费[^。\n]*", "价格风险 · 午夜附加费", "medium", "特定时段或儿童需加收午夜服务费", "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*超过\s*200克[^。\n]*收取\s*100元[^。\n]*", "价格风险 · 剩菜罚款规则", "medium", "剩余食材超重将收取高额餐费", "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*(?:不可单独使用漂发|需要配合染发套餐使用)[^。\n]*", "规则限制 · 捆绑消费门槛", "high", "不可单独核销，需配合其他套餐使用", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*最多可用餐\s*\d+\s*分钟[^。\n]*", "规则限制 · 用餐时长限制", "low", "存在明确用餐时长上限", "DISCLOSED_APPLICABLE"),
     ]
     existing_quotes = {r.get("quote", "") for r in confirmed_risks}
-    for pat, cat, sev, title_txt in substantive_patterns:
+    for pat, cat, sev, title_txt, cstate in substantive_patterns:
         m_sub = re.search(pat, t)
         if m_sub:
             q_str = m_sub.group(0).strip().lstrip("1234567890.、• ")
             if q_str and q_str not in existing_quotes:
                 existing_quotes.add(q_str)
+                is_opt = cstate == "DISCLOSED_OPTIONAL"
                 confirmed_risks.append(
                     {
+                        "clause_state": cstate,
+                        "clause_state_label": "已披露 · 取决于选择" if is_opt else "已披露且适用",
+                        "product_action": "单列条件可选项，按自身需求核对" if is_opt else "已展示适用门槛，下单前核对行程/身份",
                         "category": cat,
                         "severity": sev,
                         "title": title_txt,
@@ -222,32 +253,62 @@ def _deterministic_pre_purchase_parse(
     if not hitl_questions and audit["verified_risks"]:
         hitl_questions.append("您好，我想确认一下这份团购券周末到店核销时，除了页面标注的费用外还有其他必点消费吗？")
 
+    # 精确绑定用户当前选择的单一实付价（不再把工作日和周末混成模糊区间丢回给用户！）
     real_min = round(base_price + extra_mandatory, 2)
-    real_high = round(base_price + extra_mandatory + extra_weekend, 2)
+    real_high = round(base_price + extra_mandatory + weekend_surcharge + optional_upgrade, 2)
+    weekday_price = round(base_price + extra_mandatory, 2)
+    weekend_price = round(base_price + extra_mandatory + weekend_surcharge, 2)
+    selected_price = weekend_price if prefer_weekend else weekday_price
+    selected_scenario_label = f"{'周末/节假日' if prefer_weekend else '工作日'} · {people}人同行"
+    alt_scenario = None
+    if weekend_surcharge > 0:
+        alt_scenario = (
+            {"label": f"若改为工作日到店（{people}人最低）", "price": weekday_price}
+            if prefer_weekend
+            else {"label": f"若改为周末/节假日到店（{people}人最低）", "price": weekend_price}
+        )
+    elif optional_upgrade > 0:
+        alt_scenario = {"label": "若到店触发全部已披露可选项（如卸甲/建构）", "price": round(selected_price + optional_upgrade, 2)}
+
+    # 拆分为 4 种产品状态（已披露且适用 / 已披露·取决于选择 / 信息不足 / 承诺与实际冲突引导）
+    disclosed_applicable = [r for r in audit["verified_risks"] if r.get("clause_state") != "DISCLOSED_OPTIONAL"]
+    disclosed_optional = [r for r in audit["verified_risks"] if r.get("clause_state") == "DISCLOSED_OPTIONAL"]
+    four_states = {
+        "disclosed_applicable": disclosed_applicable,
+        "disclosed_optional": disclosed_optional,
+        "info_missing": audit["missing_clauses"],
+        "promise_conflict_guide": "若到店后商家口头报价与当前商品页披露版本不一致，属于「承诺与实际冲突」——请保留下单快照与收费小票，直接进入 Tab 02 售后三项判断（风险级别 × 证据状态 × 动作边界）。",
+    }
 
     if audit["is_clean_merchant"] and not audit["missing_clauses"]:
         verdict = "透明良心券 · 可放心购买"
         verdict_level = "clean"
-        summary = "详情页费用与时段承诺清晰透明（一价全含/全周可用），未检出任何隐形收费或限制暗坑；双边防误伤护栏已放行，无误报。"
+        summary = f"按您当前选择（{selected_scenario_label}），预计实付即券面价 ¥{selected_price:.0f}。页面费用与时段披露清晰透明，未检出必付暗坑，双边防误伤护栏已放行。"
     elif audit["is_clean_merchant"] and audit["missing_clauses"]:
-        verdict = "未见明确暗坑 · 建议核验缺失条款"
+        verdict = "未见明确附加费 · 存在信息不足项待核验"
         verdict_level = "verify"
-        summary = f"详情页未检出明确收费陷阱，但有 {len(audit['missing_clauses'])} 项关键履约条款未写明。为避免误伤正常商家，系统仅生成 HITL 核验清单供您一键确认。"
+        summary = f"页面未检出已披露的必付加价，但有 {len(audit['missing_clauses'])} 项关键履约信息不足。为避免误伤正常商家，仅标为「信息不足」并生成到店前核验问题。"
     else:
-        delta = real_high - base_price
+        delta_selected = round(selected_price - base_price, 2)
         verdict_level = "risk"
-        if delta > 0:
-            verdict = f"检出 {len(audit['verified_risks'])} 项明确履约风险 · 预计实付高于券面价"
-            summary = f"券面价 ¥{base_price:.0f}，结合您的常驻偏好核算，实际到手价预计 ¥{real_min:.0f}–¥{real_high:.0f}（比券面高出约 ¥{delta:.0f}）。所有风险均已通过原文逐字溯源校验。"
+        if delta_selected > 0:
+            verdict = f"按当前选择（{selected_scenario_label}）预计实付 ¥{selected_price:.0f}（高于券面 ¥{delta_selected:.0f}）"
+            alt_txt = f"；{alt_scenario['label']}为 ¥{alt_scenario['price']:.0f}" if alt_scenario else ""
+            summary = f"券面 ¥{base_price:.0f}，已将 {len(disclosed_applicable)} 项「已披露且适用」条件直接计入本次实付 ¥{selected_price:.0f}{alt_txt}（另单列 {len(disclosed_optional)} 项可选条件）。"
         else:
-            verdict = f"检出 {len(audit['verified_risks'])} 项明确履约/条件加价风险 · 下单前请核对"
-            summary = f"券面价 ¥{base_price:.0f}，虽无固定必付附加费，但存在明确的条件加价、时段除外或退改门槛（已 100% 原文逐字溯源校验）。"
+            verdict = f"检出 {len(disclosed_applicable)} 项适用限制 / {len(disclosed_optional)} 项条件可选加价 · 下单前请核对"
+            summary = f"按当前选择（{selected_scenario_label}）裸券必付为 ¥{selected_price:.0f}，页面另已披露条件加价或使用门槛（已拆分「适用」与「取决于选择」两类状态）。"
 
     return {
         "industry": inferred_industry,
         "listed_price": base_price,
         "real_price_min": real_min,
         "real_price_high": real_high,
+        "selected_real_price": selected_price,
+        "selected_scenario_label": selected_scenario_label,
+        "alt_scenario": alt_scenario,
+        "optional_upgrade_est": optional_upgrade,
+        "four_states": four_states,
         "price_breakdown": breakdown,
         "verdict": verdict,
         "verdict_level": verdict_level,
@@ -259,7 +320,7 @@ def _deterministic_pre_purchase_parse(
             "is_clean_merchant": audit["is_clean_merchant"],
             "citation_pass_rate": audit["citation_pass_rate"],
             "blocked_hallucinations": audit["blocked_hallucinations"],
-            "bilateral_protection": "已启用：所有风险强校验详情页原文，条款缺失项仅提示核验、不污蔑正常商家",
+            "bilateral_protection": "已启用：拆分为「已披露且适用 / 已披露·取决于选择 / 信息不足 / 承诺与实际冲突」四态，条款缺失绝不污蔑正常商家",
         },
         "extracted_source_text": t,
     }

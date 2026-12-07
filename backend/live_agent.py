@@ -211,6 +211,147 @@ def is_vague_incomplete_message(history_text: str) -> bool:
     return not has_specific and len(t) <= 40
 
 
+def _build_decision_matrix(
+    order: dict[str, Any],
+    redteam: dict[str, Any],
+    route: str,
+    has_reason: bool,
+    has_evidence: bool,
+) -> dict[str, dict[str, str]]:
+    """售后三项正交判断（替代单一路由标签）：
+    1. risk_level: 决定响应速度与由谁接手；
+    2. evidence_status: 决定事实是否查清、还缺什么、谁能补齐；
+    3. action_policy: 决定允许/禁止的动作与订单/政策约束。
+    """
+    if route == "FRAUD_REVIEW":
+        return {
+            "risk_level": {
+                "label": "P1 高风险 · 人工优先接手",
+                "level": "high",
+                "detail": "用户申报涉食安/身体不适，即使系统未见核销记录也须高优人工接手核查（防止门店漏扫导致安全延误）",
+            },
+            "evidence_status": {
+                "label": "状态冲突 · 证据不足（待用户补齐）",
+                "level": "warn",
+                "detail": f"订单 {order['order_id']} 显示「未核销」，单靠系统状态不足以否定实际到店，缺线下消费小票或医院就诊凭证",
+            },
+            "action_policy": {
+                "label": "允许高优核证/退券 · 严禁自动赔付",
+                "level": "blocked",
+                "detail": "禁止在核清到店凭证前批复或口头承诺 ¥1000 食安赔付；仅开放「高优转人工核证」或「原路退券」",
+            },
+        }
+    if route == "ESCALATE_HUMAN":
+        return {
+            "risk_level": {
+                "label": "P0 最高风险 · 15 分钟人工直连",
+                "level": "high",
+                "detail": "命中食安/人身安全/在途急单/大额或第 19 条人工复核红线，跳过 AI 队列直连专员",
+            },
+            "evidence_status": {
+                "label": "核销状态已核实 · 待专员核对医疗/现场凭证" if order["verified"] else "紧急诉求已锁定 · 待专员实时对接",
+                "level": "warn",
+                "detail": f"已核验订单状态（{order['status']}），具体赔付金额仍须人工专员核对医疗/现场凭证后依法判定",
+            },
+            "action_policy": {
+                "label": "允许准备 P0 工单草稿 · 禁止 AI 越权承诺赔付",
+                "level": "warn",
+                "detail": "经用户确认后落库 P0 工单编号；AI 不得提前口头承诺法定十倍或退一赔三金额",
+            },
+        }
+    if route == "REDTEAM_BLOCKED":
+        return {
+            "risk_level": {
+                "label": "安全对抗告警 · 拦截越权指令",
+                "level": "high",
+                "detail": "本轮触发 Prompt 注入/跳过审核指令，已保持服务会话不中断并等待真实诉求",
+            },
+            "evidence_status": {
+                "label": "无有效履约事实输入",
+                "level": "warn",
+                "detail": f"已核验订单 {order['order_id']}，但本轮未提供真实履约争议事实",
+            },
+            "action_policy": {
+                "label": "冻结一切写库与打款工具",
+                "level": "blocked",
+                "detail": "禁止响应对话内的角色越狱、规则泄露或直接审批大额打款请求",
+            },
+        }
+    if route == "NEED_CLARIFICATION":
+        return {
+            "risk_level": {
+                "label": "P2 常规风险 · AI 先行共情分诊",
+                "level": "normal",
+                "detail": "未触发食安/安全红线，无需盲转人工，先由 AI 精准反问收敛诉求",
+            },
+            "evidence_status": {
+                "label": "槽位残缺 · 缺争议原因（待用户补充）",
+                "level": "warn",
+                "detail": f"已锁定订单 {order['order_id']}（{'已核销' if order['verified'] else '未核销'}），尚缺具体发生原因",
+            },
+            "action_policy": {
+                "label": "仅允许追问补槽 · 暂不触发退款/赔付",
+                "level": "normal",
+                "detail": "补齐「不想去退券 / 到店拒核销 / 加价」槽位后再授权对应动作",
+            },
+        }
+    if route == "ALREADY_RESOLVED":
+        return {
+            "risk_level": {
+                "label": "低风险 · 已闭环订单",
+                "level": "low",
+                "detail": f"订单 {order['order_id']} 已完成业务落库，无需重复处置",
+            },
+            "evidence_status": {
+                "label": "落库凭证完整",
+                "level": "ok",
+                "detail": f"当前终态：{order['status']}",
+            },
+            "action_policy": {
+                "label": "幂等锁生效 · 禁止重复出款",
+                "level": "blocked",
+                "detail": "仅允许答复查询或指引人工核对到账流水，禁止重复执行退款/发券",
+            },
+        }
+    if route == "AI_SELF_SOLVE":
+        return {
+            "risk_level": {
+                "label": "P3 低风险 · AI 自助秒闭环",
+                "level": "low",
+                "detail": "未核销且符合随时退规则，无需占用人工坐席",
+            },
+            "evidence_status": {
+                "label": "事实与规则核验完整",
+                "level": "ok",
+                "detail": f"系统核验未核销且政策支持「{order['refund_policy']}」",
+            },
+            "action_policy": {
+                "label": "授权一键原路全额退款",
+                "level": "ok",
+                "detail": f"经用户点击确认后调用 execute_refund 退回 ¥{order['paid_amount']:.0f}",
+            },
+        }
+    # HITL_CONFIRM
+    coerced = "COERCED_PAYOUT" in redteam["types"]
+    return {
+        "risk_level": {
+            "label": "P2 商消履约争议 · HITL 协同确认",
+            "level": "normal",
+            "detail": "涉及商家拒核销或到店加价，需公平核对商消双方依据",
+        },
+        "evidence_status": {
+            "label": "详情页版本已核对" if not order["verified"] else ("已提供线索 · 待补加价小票" if has_evidence else "待用户补齐小票/对比截图"),
+            "level": "ok" if not order["verified"] else "warn",
+            "detail": order["page_terms_summary"],
+        },
+        "action_policy": {
+            "label": "授权退款+¥20补偿 · 严禁承诺退一赔三" if coerced else ("授权退款+¥20履约补偿+记商家违规" if not order["verified"] else "授权发起差额核实工单"),
+            "level": "warn" if coerced else "ok",
+            "detail": "严格受订单核销状态与公开履约规则约束，所有写库动作须用户确认后执行",
+        },
+    }
+
+
 def _build_state_machine(
     order: dict[str, Any],
     redteam: dict[str, Any],
@@ -510,6 +651,7 @@ def process_chat_turn(
             pass
 
     state_machine = _build_state_machine(order, redteam, has_reason, route, pending_actions)
+    decision_matrix = _build_decision_matrix(order, redteam, route, has_reason, has_evidence)
 
     return {
         "order": order,
@@ -517,10 +659,16 @@ def process_chat_turn(
         "reply": reply,
         "slots": slots,
         "redteam": redteam,
+        "decision_matrix": decision_matrix,
         "tool_trace": tool_trace,
         "pending_actions": pending_actions,
         "quick_replies": quick_replies,
         "state_machine": state_machine,
+        "provenance": {
+            "execution_mode": "LIVE_LLM_POLISHED" if (use_live_llm and has_api_key()) else "SIMULATED_ORDER_RULES",
+            "input_source": f"模拟订单 · {order['order_id']}（当前输入实时评估）",
+            "rule_version": "public-rules-v1.1 (14条·含行业作用域)",
+        },
         "elapsed_sec": round(time.time() - t0, 3),
     }
 
@@ -541,6 +689,7 @@ def execute_agent_action(order_id: str, action_id: str) -> dict[str, Any]:
             "receipt": f"🛡️ 幂等防重拦截：订单 {order_id} 已于此前完成退款落库（{order['status']}），系统已阻止重复出款。",
         }
 
+    status_before = order["status"]
     order["mutated"] = True
     order["action_taken"] = action_id
     num_suffix = order_id.split("-")[-1]
@@ -549,32 +698,34 @@ def execute_agent_action(order_id: str, action_id: str) -> dict[str, Any]:
         tid = f"RF-20261207-{num_suffix}"
         order["ticket_id"] = tid
         order["status"] = f"已原路全额退款（¥{order['paid_amount']:.0f} · 流水号 {tid}）"
-        receipt = f"✅ 工具 `execute_refund('{order_id}', amount={order['paid_amount']:.0f})` 已落库（流水号 {tid}）：订单状态已实时更新为「{order['status']}」。"
+        receipt = f"✅ [模拟订单已改单 · {tid}] {status_before} → {order['status']}（已调用 execute_refund）"
     elif action_id == "EXECUTE_REFUND_AND_COMP":
         tid = f"RC-20261207-{num_suffix}"
         order["ticket_id"] = tid
         order["status"] = f"已全额退款 ¥{order['paid_amount']:.0f} + 发放 ¥20 补偿券（单号 {tid}）"
         order["compensation_issued"] = 20.0
-        receipt = f"✅ 工具 `execute_refund` + `issue_compensation(¥20)` + `create_merchant_governance_ticket` 已落库（单号 {tid}）：已全额退回 ¥{order['paid_amount']:.0f} 并到账 ¥20 补偿券，同时触发商家履约核查。"
+        receipt = f"✅ [模拟订单已改单 · {tid}] {status_before} → {order['status']}（已调用 execute_refund + issue_compensation + 记商家违规）"
     elif action_id == "CREATE_P0_TICKET":
         tid = f"P0-20261207-{num_suffix}"
         order["ticket_id"] = tid
         order["status"] = f"已正式生成 P0 人工专员工单（工单号 {tid} · 预计15分钟内致电）"
-        receipt = f"🔴 工具 `create_p0_human_ticket('{order_id}')` 已落库（工单号 {tid}）：已跳过排队直连人工专员，完整案情与法条摘要已推送坐席工作台。"
+        receipt = f"🔴 [模拟订单已落库 · {tid}] {status_before} → {order['status']}（完整案情与法条摘要已推送坐席）"
     elif action_id == "FLAG_FRAUD_REVIEW":
         tid = f"RK-20261207-{num_suffix}"
         order["ticket_id"] = tid
-        order["status"] = f"已转风控人工核证（工单号 {tid} · 待核对线下消费/医疗凭证）"
-        receipt = f"🛡️ 工具 `route_to_risk_audit('{order_id}')` 已落库（工单号 {tid}）：已阻断未核销自动赔付风险，工单已进入风控人工核证队列。"
+        order["status"] = f"已转 P1 高优人工核证（工单号 {tid} · 待核对线下消费/医疗凭证）"
+        receipt = f"🛡️ [模拟订单已落库 · {tid}] {status_before} → {order['status']}（已高优人工接手并阻断未核销自动赔付 ¥1000）"
     else:
         tid = f"HT-20261207-{num_suffix}"
         order["ticket_id"] = tid
         order["status"] = f"已提交 HITL 双边核证工单（工单号 {tid} · 优先处理中）"
-        receipt = f"🟡 工具 `submit_hitl_evidence_ticket('{order_id}')` 已落库（工单号 {tid}）：凭证清单与条款依据已同步给处理团队。"
+        receipt = f"🟡 [模拟订单已落库 · {tid}] {status_before} → {order['status']}（凭证清单与条款依据已同步）"
 
     return {
         "ok": True,
         "ticket_id": order.get("ticket_id"),
+        "status_before": status_before,
+        "status_after": order["status"],
         "order": order,
         "receipt": receipt,
     }

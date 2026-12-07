@@ -107,7 +107,8 @@ async function initApp() {
   ["#prefWeekend", "#prefNoFee", "#prefNoBook", "#prefPeople"].forEach((s) => {
     $(s).addEventListener("change", () => {
       savePreferences();
-      showToast("常驻消费偏好已更新");
+      showToast("常驻消费偏好已更新，正在按新选择重算实付价");
+      if ($("#preTextInput").value.trim()) runPrePurchase();
     });
   });
 
@@ -218,7 +219,7 @@ async function initApp() {
       sendLiveChatMessage(msg);
     });
   });
-  ["#roiDailyVol", "#roiHumanCost", "#roiDailyCoupons"].forEach((s) => {
+  ["#roiHumanMin", "#roiMinCost", "#roiDailyVol"].forEach((s) => {
     $(s)?.addEventListener("input", renderRoiCalculator);
   });
 
@@ -340,51 +341,108 @@ async function runPrePurchase() {
 
 function renderPreResult(res, title) {
   const panel = $("#preResultPanel");
+  if (res.not_executed) {
+    const cs = res.closest_sample;
+    panel.innerHTML = `
+      <div class="verdict-banner verify">
+        <div class="verdict-title">⏸️ 当前自定义输入未执行（公网静态安全模式）</div>
+        <div class="verdict-summary">${escapeHtml(res.message)}</div>
+      </div>
+      <div class="risk-item">
+        <div class="muted">您当前输入的文本片段：</div>
+        <div class="quote-box">“${escapeHtml(res.input_preview || "")}…”</div>
+        <div class="muted" style="margin-top:6px;">${escapeHtml(res.local_hint || "")}</div>
+        ${
+          cs
+            ? `<div class="action-row" style="margin-top:10px;">
+                <button type="button" class="btn-primary" id="btnSwitchClosestCoupon" data-cid="${escapeHtml(cs.id)}">
+                  主动切换到最相近的内置样例回放：${escapeHtml(cs.id)} · ${escapeHtml(cs.title)}
+                </button>
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+    $("#btnSwitchClosestCoupon")?.addEventListener("click", (e) => {
+      const cid = e.currentTarget.dataset.cid;
+      const chip = document.querySelector(`#couponChips .sample-chip[data-cid="${cid}"]`);
+      if (chip) chip.click();
+    });
+    return;
+  }
+
   const isClean = res.guardrail_audit?.is_clean_merchant;
-  const risksHtml = res.verified_risks?.length
-    ? res.verified_risks
-        .map(
-          (r) => `
+  const prov = res.provenance || {
+    execution_mode: res.mode_used || "LOCAL_DETERMINISTIC",
+    input_source: `当前输入实时核算 · ${title}`,
+    rule_version: "pre-purchase-4state-v2.0",
+  };
+  const four = res.four_states || {
+    disclosed_applicable: res.verified_risks || [],
+    disclosed_optional: [],
+    info_missing: res.missing_clauses || [],
+    promise_conflict_guide: "若到店报价与下单商品页版本冲突，请保留小票进入 Tab 02 售后三项判断。",
+  };
+
+  const renderStateItems = (items, badgeText, badgeCls) =>
+    items
+      .map(
+        (r) => `
       <div class="risk-item">
         <div class="risk-item-head">
           <span class="risk-title">${escapeHtml(r.title)}</span>
-          <span class="badge ${r.severity === "high" ? "badge-red" : "badge-amber"}">原文溯源已通过</span>
+          <span class="badge ${badgeCls}">${escapeHtml(badgeText)}</span>
         </div>
-        <div class="muted">${escapeHtml(r.category)} · ${escapeHtml(r.matched_preference || "")}</div>
-        <div class="quote-box">原文依据：“${escapeHtml(r.quote)}”</div>
+        <div class="muted">${escapeHtml(r.product_action || r.matched_preference || "")}</div>
+        <div class="quote-box">原文依据（逐字匹配通过）：“${escapeHtml(r.quote)}”</div>
       </div>`
-        )
-        .join("")
-    : `<div class="risk-item"><span class="badge badge-green">0 项违规暗坑</span> <span class="muted">经双边防误伤护栏核验，未检出无据臆测或隐形加价。</span></div>`;
+      )
+      .join("");
 
-  const missingHtml = res.missing_clauses?.length
-    ? res.missing_clauses
+  const applicableHtml = four.disclosed_applicable?.length
+    ? renderStateItems(four.disclosed_applicable, "已披露且适用 · 已计入", "badge-red")
+    : `<div class="risk-item"><span class="badge badge-green">0 项已披露必付加价</span> <span class="muted">按当前选择未命中必付附加费或硬性限用。</span></div>`;
+
+  const optionalHtml = four.disclosed_optional?.length
+    ? renderStateItems(four.disclosed_optional, "已披露 · 取决于选择", "badge-blue")
+    : "";
+
+  const missingHtml = four.info_missing?.length
+    ? four.info_missing
         .map(
           (m) => `
       <div class="risk-item">
         <div class="risk-item-head">
           <span class="risk-title">${escapeHtml(m.item)}</span>
-          <span class="badge badge-amber">条款未写明 · 不判违规</span>
+          <span class="badge badge-amber">信息不足 · 不判违规</span>
         </div>
         <div class="muted">${escapeHtml(m.reason)}</div>
-        <div class="quote-box">建议核验话术：${escapeHtml(m.suggested_question)}</div>
+        <div class="quote-box">到店前具体核验问题：${escapeHtml(m.suggested_question)}</div>
       </div>`
         )
         .join("")
     : "";
 
   const scriptText = (res.hitl_verification_script || []).map((q, i) => `${i + 1}. ${q}`).join("\n");
-  const delta = Math.max(0, (res.real_price_high || 0) - (res.listed_price || 0));
+  const selectedPrice = res.selected_real_price ?? res.real_price_high ?? res.listed_price;
+  const scenarioLabel = res.selected_scenario_label || "当前选择";
+  const alt = res.alt_scenario;
+  const deltaSel = Math.max(0, selectedPrice - (res.listed_price || 0));
   const shieldHeadline =
     res.verdict_level === "clean"
-      ? "🛡️ 透明消费认证：未检出隐藏收费或严苛限制（双边护栏已保护良心商家，0 误伤）"
+      ? `🛡️ 透明消费认证：按「${scenarioLabel}」预计实付 ¥${selectedPrice}（0 误伤保护正常商家）`
       : res.verdict_level === "verify"
-      ? `🛡️ 透明提示：未检出明确收费暗坑，有 ${res.missing_clauses?.length || 0} 项条款未写明，建议点下方话术确认`
-      : delta > 0
-      ? `🛡️ 透明消费提示：按您的常驻偏好核算，含必付项预计实付 ¥${res.real_price_min}–¥${res.real_price_high}（高于券面约 ¥${delta}）`
-      : `🛡️ 透明消费提示：检出 ${res.verified_risks?.length || 0} 项明确条件加价或使用限制，下单前请看下方原文`;
+      ? `🛡️ 信息不足提示：未见明确加价，有 ${four.info_missing?.length || 0} 项条件未写明，建议到店前核验`
+      : deltaSel > 0
+      ? `🛡️ 按您的选择（${scenarioLabel}）本次预计实付 ¥${selectedPrice}（高于券面 ¥${deltaSel}）`
+      : `🛡️ 按「${scenarioLabel}」裸券 ¥${selectedPrice}，另披露 ${four.disclosed_optional?.length || 0} 项条件可选加价`;
 
   panel.innerHTML = `
+    <div class="provenance-bar">
+      <span class="badge badge-blue">${escapeHtml(prov.input_source)}</span>
+      <span class="muted">运行方式：${escapeHtml(prov.execution_mode)} ｜ 规则：${escapeHtml(prov.rule_version)}</span>
+    </div>
+
     <div class="phone-preview">
       <div class="phone-topbar">
         <span>📱 真实业务落点预览 · 嵌入团购下单页（消费者视角）</span>
@@ -416,9 +474,10 @@ function renderPreResult(res, title) {
           <small>券面标价</small>
           <strong>¥${res.listed_price}</strong>
         </div>
-        <div class="price-item ${res.real_price_high > res.listed_price ? "highlight" : "clean-price"}">
-          <small>结合偏好预计实付</small>
-          <strong>${res.real_price_min === res.real_price_high ? `¥${res.real_price_min}` : `¥${res.real_price_min} – ¥${res.real_price_high}`}</strong>
+        <div class="price-item ${selectedPrice > res.listed_price ? "highlight" : "clean-price"}">
+          <small>本次预计实付（${escapeHtml(scenarioLabel)}）</small>
+          <strong>¥${selectedPrice}</strong>
+          ${alt ? `<div class="muted" style="font-size:11px;margin-top:2px;">${escapeHtml(alt.label)}：¥${alt.price}</div>` : ""}
         </div>
         <div class="price-item">
           <small>识别行业 / 耗时</small>
@@ -429,9 +488,9 @@ function renderPreResult(res, title) {
         ${(res.price_breakdown || [])
           .map(
             (b) => `
-          <div class="breakdown-row">
+          <div class="breakdown-row" style="${b.applied === false ? "opacity:0.62;" : ""}">
             <span>${escapeHtml(b.label)}</span>
-            <strong>${b.type === "base" ? `¥${b.amount}` : `+ ¥${b.amount}`}</strong>
+            <strong>${b.type === "base" ? `¥${b.amount}` : b.applied === false ? `可选 + ¥${b.amount}` : `+ ¥${b.amount}`}</strong>
           </div>`
           )
           .join("")}
@@ -439,12 +498,22 @@ function renderPreResult(res, title) {
     </div>
 
     <div class="section-sub">
-      <span>明确履约风险清单（逐字溯源校验）</span>
-      <span class="badge ${isClean ? "badge-green" : "badge-blue"}">溯源通过率 ${Math.round((res.guardrail_audit?.citation_pass_rate ?? 1) * 100)}%</span>
+      <span>① 已披露且适用（直接影响本次实付或可用性）</span>
+      <span class="badge ${isClean ? "badge-green" : "badge-blue"}">原文命中率 ${Math.round((res.guardrail_audit?.citation_pass_rate ?? 1) * 100)}%</span>
     </div>
-    ${risksHtml}
+    ${applicableHtml}
 
-    ${missingHtml ? `<div class="section-sub"><span>条款缺失 · 仅建议核验（保护正常商家）</span></div>${missingHtml}` : ""}
+    ${optionalHtml ? `<div class="section-sub"><span>② 已披露 · 取决于用户选择（单列可选项，不混入必付价）</span></div>${optionalHtml}` : ""}
+
+    ${missingHtml ? `<div class="section-sub"><span>③ 信息不足 · 到店前待核验（保护正常商家，不判违规）</span></div>${missingHtml}` : ""}
+
+    <div class="risk-item" style="margin-top:10px;background:#f8fafc;">
+      <div class="risk-item-head">
+        <span class="risk-title">④ 承诺与实际冲突（到店后兜底入口）</span>
+        <button type="button" class="btn-ghost-sm" id="btnJumpPostDispute">去 Tab 02 售后三项判断 →</button>
+      </div>
+      <div class="muted">${escapeHtml(four.promise_conflict_guide)}</div>
+    </div>
 
     ${
       scriptText
@@ -497,6 +566,9 @@ function renderPreResult(res, title) {
     localStorage.setItem("cs_wallet", JSON.stringify(arr.slice(0, 12)));
     renderWallet();
     showToast("已确认加入待核销券包");
+  });
+  $("#btnJumpPostDispute")?.addEventListener("click", () => {
+    document.querySelector('.tab-btn[data-tab="dispute"]')?.click();
   });
   bindFeedbackForm(panel, "pre_purchase");
 }
@@ -643,6 +715,7 @@ async function sendLiveChatMessage(forcedText) {
           ...res,
           route: out.ticket_id ? `EXECUTED (${out.ticket_id})` : "EXECUTED",
           order: out.order,
+          status_transition: out.status_before ? `${out.status_before} → ${out.status_after}` : "",
           state_machine: updatedSm,
           executed_receipt: out.receipt,
         });
@@ -657,9 +730,32 @@ async function sendLiveChatMessage(forcedText) {
 function renderAgentBrain(res) {
   const panel = $("#agentBrainPanel");
   const rt = res.redteam || { triggered: false, flags: [] };
+  const dm = res.decision_matrix || null;
+  const prov = res.provenance || { input_source: `模拟订单 · ${res.order?.order_id || ""}`, rule_version: "public-rules-v1.1" };
   const slotsHtml = Object.entries(res.slots || {})
     .map(([k, v]) => `<div class="slot-box"><div class="muted">${escapeHtml(k)}</div><b>${escapeHtml(v)}</b></div>`)
     .join("");
+
+  const matrixHtml = dm
+    ? `<div class="muted" style="font-weight:600;margin-bottom:4px;">售后三项正交判断（风险级别 × 证据状态 × 可执行动作）</div>
+       <div class="matrix-grid">
+         <div class="matrix-card m-${escapeHtml(dm.risk_level?.level || "normal")}">
+           <div class="muted">① 风险级别（响应速度与接手人）</div>
+           <div style="font-weight:700;margin:2px 0;">${escapeHtml(dm.risk_level?.label)}</div>
+           <div class="muted" style="font-size:11px;">${escapeHtml(dm.risk_level?.detail)}</div>
+         </div>
+         <div class="matrix-card m-${escapeHtml(dm.evidence_status?.level || "normal")}">
+           <div class="muted">② 证据状态（是否查清与谁补齐）</div>
+           <div style="font-weight:700;margin:2px 0;">${escapeHtml(dm.evidence_status?.label)}</div>
+           <div class="muted" style="font-size:11px;">${escapeHtml(dm.evidence_status?.detail)}</div>
+         </div>
+         <div class="matrix-card m-${escapeHtml(dm.action_policy?.level || "normal")}">
+           <div class="muted">③ 可执行动作边界（政策约束）</div>
+           <div style="font-weight:700;margin:2px 0;">${escapeHtml(dm.action_policy?.label)}</div>
+           <div class="muted" style="font-size:11px;">${escapeHtml(dm.action_policy?.detail)}</div>
+         </div>
+       </div>`
+    : "";
 
   const smHtml = (res.state_machine || []).length
     ? `<div class="muted" style="font-weight:600;margin-bottom:6px;">策略脑 5 步状态机（Policy State Machine）</div>
@@ -690,14 +786,20 @@ function renderAgentBrain(res) {
       </div>`;
 
   panel.innerHTML = `
+    <div class="provenance-bar">
+      <span class="badge badge-blue">${escapeHtml(prov.input_source)}</span>
+      <span class="muted">规则：${escapeHtml(prov.rule_version)} · ${res.elapsed_sec}s</span>
+    </div>
     <div class="risk-item-head" style="margin-bottom:8px;">
       <strong>Agent 策略脑实时透视</strong>
-      <span class="badge badge-blue">状态：${escapeHtml(res.route)} · ${res.elapsed_sec}s</span>
+      <span class="badge badge-blue">状态：${escapeHtml(res.route)}</span>
     </div>
     <div class="risk-item" style="margin-bottom:8px;${res.order.mutated ? "border-color:#10b981;background:#ecfdf5;" : ""}">
-      <div class="muted">实时订单库状态（${res.order.mutated ? "已被 Action 工具真实改写" : "可被 Action 工具改写"}）</div>
+      <div class="muted">模拟订单状态（${res.order.mutated ? "已落库改写" : "当前未改写"}）</div>
       <div style="font-size:13px;font-weight:700;margin-top:2px;">${escapeHtml(res.order.order_id)} · ${escapeHtml(res.order.status)}</div>
+      ${res.status_transition ? `<div class="muted" style="margin-top:3px;color:#047857;">状态变更：${escapeHtml(res.status_transition)}</div>` : ""}
     </div>
+    ${matrixHtml}
     ${smHtml}
     ${rtHtml}
     <div class="muted" style="font-weight:600;">多轮槽位状态机（Slot Filling）</div>
@@ -712,49 +814,66 @@ function renderAgentBrain(res) {
   `;
 }
 
-/* ==================== Interactive Business ROI Calculator ==================== */
+/* ==================== Unit-Economics (Per-1k Tickets) & Scenario Calculator ==================== */
 function renderRoiCalculator() {
-  const dailyVolWan = parseFloat($("#roiDailyVol")?.value || "10");
-  const humanCost = parseFloat($("#roiHumanCost")?.value || "10");
-  const dailyCoupons = parseFloat($("#roiDailyCoupons")?.value || "5000");
+  const humanMin = parseFloat($("#roiHumanMin")?.value || "6");
+  const minCost = parseFloat($("#roiMinCost")?.value || "1.5");
+  const dailyVolWan = parseFloat($("#roiDailyVol")?.value || "5");
 
-  $("#roiDailyVolVal").textContent = `${dailyVolWan} 万单/天`;
-  $("#roiHumanCostVal").textContent = `¥${humanCost} / 单`;
-  $("#roiDailyCouponsVal").textContent = `${dailyCoupons.toLocaleString()} 个/天`;
+  if ($("#roiHumanMinVal")) $("#roiHumanMinVal").textContent = `${humanMin} 分钟/单`;
+  if ($("#roiMinCostVal")) $("#roiMinCostVal").textContent = `¥${minCost.toFixed(1)} / 分钟`;
+  if ($("#roiDailyVolVal")) $("#roiDailyVolVal").textContent = `${dailyVolWan} 万单/天`;
 
-  const annualTickets = dailyVolWan * 10000 * 365;
-  // 实测 80 条样本中非高危占 62.5%，Arch A 无效转人工 92%，Arch B 降至 2%（净减少 90% 非高危无效转人工，其中直接自助+分流降本按保守 60% 人工坐席工时节省折算）
-  const avoidedEscalations = annualTickets * 0.625 * (0.92 - 0.02);
-  const annualHumanSavedYuan = avoidedEscalations * humanCost * 0.6;
-  const annualArchBApiYuan = (annualTickets / 1000) * 0.263;
-  const annualArchCApiYuan = (annualTickets / 1000) * 2.035;
-  const apiRatioPct = (annualArchBApiYuan / Math.max(1, annualHumanSavedYuan)) * 100;
-  const annualProtectedCleanMerchants = Math.round(dailyCoupons * 0.4 * 365);
+  // 基于 80 条黑猫离线实测参数（非高危 62.5%，Arch A 无效转人工 92% -> Arch B 2%）：
+  // 每千件工单毛减少无效转人工 = 1000 * 0.625 * (0.92 - 0.02) = 562.5 单
+  // 扣除项：1) 其中 HITL 协同确认工单仍需约 35% 人工复核工时；2) 保守计入 12% 二次进线复核损耗
+  const grossAvoidedPer1k = 1000 * 0.625 * (0.92 - 0.02); // 562.5 单/千单
+  const grossMinutesPer1k = grossAvoidedPer1k * humanMin;
+  const hitlReviewOverheadMin = grossAvoidedPer1k * 0.35 * humanMin * 0.5; // HITL 复核按原时长 50% 扣减
+  const repeatContactOverheadMin = grossAvoidedPer1k * 0.12 * humanMin; // 12% 二次进线扣减
+  const netSavedMinPer1k = Math.max(0, grossMinutesPer1k - hitlReviewOverheadMin - repeatContactOverheadMin);
+  const shiftReleaseRatio = 0.7; // 排班刚性折算系数（仅 70% 节省分钟可真实释放为排班人天）
+  const releasablePersonDaysPer1k = (netSavedMinPer1k * shiftReleaseRatio) / 480;
+  const cashSavedPer1k = netSavedMinPer1k * shiftReleaseRatio * minCost;
+  const archBCostPer1k = 0.263;
+  const archCCostPer1k = 2.035;
 
+  // 假设情景推演（非实测收益，显式列出前提假设）
+  const annual1kUnits = (dailyVolWan * 10000 * 365) / 1000;
+  const annualScenarioCash = annual1kUnits * cashSavedPer1k;
+  const annualArchBCost = annual1kUnits * archBCostPer1k;
   const fmtWan = (v) => (v >= 1e8 ? `¥${(v / 1e8).toFixed(2)} 亿` : `¥${(v / 1e4).toFixed(0)} 万`);
 
   $("#roiOutputs").innerHTML = `
     <div class="kpi-card">
-      <div class="kpi-label">年度保守节省人工坐席成本（Arch B）</div>
-      <div class="kpi-val" style="color:var(--green);">${fmtWan(annualHumanSavedYuan)}</div>
-      <div class="muted">按非高危无效转人工 92%→2%、保守折算 60% 坐席工时</div>
+      <div class="kpi-label">每千件工单净省人工分钟（Arch B）</div>
+      <div class="kpi-val" style="color:var(--green);">${Math.round(netSavedMinPer1k).toLocaleString()} 分钟</div>
+      <div class="muted">毛省 ${Math.round(grossMinutesPer1k)} 分钟，已扣 HITL 复核 ${Math.round(hitlReviewOverheadMin)} 分 + 12% 二次进线 ${Math.round(repeatContactOverheadMin)} 分</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">年度 AI 推理成本（Arch B）</div>
-      <div class="kpi-val">${fmtWan(annualArchBApiYuan)}</div>
-      <div class="muted">仅占节省人工费的 ${apiRatioPct.toFixed(3)}%（极高 ROI）</div>
+      <div class="kpi-label">每千单可释放排班人天（×70% 刚性折算）</div>
+      <div class="kpi-val">${releasablePersonDaysPer1k.toFixed(1)} 人天</div>
+      <div class="muted">折合每千单可释放人力现金约 ¥${Math.round(cashSavedPer1k).toLocaleString()}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">对比盲目上 Arch C 省下算力费</div>
-      <div class="kpi-val" style="color:var(--primary);">${fmtWan(annualArchCApiYuan - annualArchBApiYuan)}</div>
-      <div class="muted">Arch C 均值 2,035 Token，算力成本为 Arch B 的 7.7 倍</div>
+      <div class="kpi-label">每千单 AI 推理成本（Arch B vs C）</div>
+      <div class="kpi-val" style="color:var(--primary);">¥${archBCostPer1k.toFixed(3)}</div>
+      <div class="muted">Arch C 为 ¥${archCCostPer1k.toFixed(3)}/千单（贵 7.7×，且路由准确率低 36.2pt）</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">售前双边护栏年度免误伤良心商品</div>
-      <div class="kpi-val">${(annualProtectedCleanMerchants / 10000).toFixed(1)} 万次</div>
-      <div class="muted">实测良心商家误伤率 100% → 0%，守住 B 端供给生态</div>
+      <div class="kpi-label">售前双边护栏误伤率实测</div>
+      <div class="kpi-val">0/8 · 1/5</div>
+      <div class="muted">开发集误伤 8/8→0/8；留出盲测误伤 5/5→1/5（诚实同步呈现）</div>
     </div>
   `;
+
+  if ($("#roiScenarioBox")) {
+    $("#roiScenarioBox").innerHTML = `
+      <div class="scenario-strip">
+        <b>【假设情景推演 · 非实测财务收益】</b>若按日均客诉 <b>${dailyVolWan} 万单/天</b>、单均人工 <b>${humanMin} 分钟</b>、分钟单价 <b>¥${minCost.toFixed(1)}</b>、排班可释放系数 <b>70%</b> 推演：年度情景可释放人工成本约 <b>${fmtWan(annualScenarioCash)}</b>，对应 Arch B 年度推理算力成本约 <b>${fmtWan(annualArchBCost)}</b>（上线后须结合实际二次进线率、复核率与赔付额变化联合核算）。
+      </div>
+    `;
+  }
 }
 
 /* ==================== Tab 2: Post-purchase Dispute ==================== */
@@ -806,7 +925,18 @@ async function runSingleDispute() {
   box.innerHTML = `<div class="card"><div class="muted">正在运行 Arch ${state.activeArch} 路由分析…</div></div>`;
   const res = await fetchDispute(state.activeArch);
   box.innerHTML = renderDisputeCard(res, false);
-  bindDisputeCardActions(box, res);
+  bindDisputeNotExecuted(box);
+  if (!res.not_executed) bindDisputeCardActions(box, res);
+}
+
+function bindDisputeNotExecuted(container) {
+  container.querySelectorAll("[data-switch-dispute]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const did = btn.dataset.switchDispute;
+      const chip = document.querySelector(`#disputeChips .sample-chip[data-did="${did}"]`);
+      if (chip) chip.click();
+    });
+  });
 }
 
 async function runCompareAllDisputes() {
@@ -825,6 +955,12 @@ async function runCompareAllDisputes() {
     fetchDispute("C"),
   ]);
 
+  if (resB.not_executed) {
+    grid.innerHTML = `<div style="grid-column:1/-1;">${renderDisputeCard(resB, false)}</div>`;
+    bindDisputeNotExecuted(grid);
+    return;
+  }
+
   grid.innerHTML = [resA, resB, resC]
     .map(
       (res) => `
@@ -836,6 +972,37 @@ async function runCompareAllDisputes() {
 }
 
 function renderDisputeCard(res, compact) {
+  if (res.not_executed) {
+    const cs = res.closest_sample;
+    return `
+      <div class="card">
+        <div class="verdict-banner verify">
+          <div class="verdict-title">⏸️ 当前自定义输入未执行（公网静态安全模式 · 已禁用静默回退 T0007）</div>
+          <div class="verdict-summary">${escapeHtml(res.message)}</div>
+        </div>
+        <div class="risk-item">
+          <div class="muted">您当前输入的文本片段：</div>
+          <div class="quote-box">“${escapeHtml(res.input_preview || "")}…”</div>
+          <div class="muted" style="margin-top:6px;">${escapeHtml(res.local_hint || "")}</div>
+          ${
+            cs
+              ? `<div class="action-row" style="margin-top:10px;">
+                  <button type="button" class="btn-primary" data-switch-dispute="${escapeHtml(cs.id)}">
+                    主动切换到最相近的内置案例回放：${escapeHtml(cs.id)} · ${escapeHtml(cs.title)}
+                  </button>
+                </div>`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  const prov = res.provenance || {
+    execution_mode: res.mode_used || "LOCAL_DETERMINISTIC",
+    input_source: state.activeDisputeId ? `当前输入实时运行 · ${state.activeDisputeId}` : "当前自定义输入实时运行",
+    rule_version: "public-rules-v1.1 (14条·含行业作用域)",
+  };
   const audit = res.guardrail_audit || {};
   const rulesHtml = (res.matched_rules || [])
     .map(
@@ -891,6 +1058,10 @@ function renderDisputeCard(res, compact) {
 
   return `
     <div class="${compact ? "" : "card"}">
+      <div class="provenance-bar">
+        <span class="badge badge-blue">${escapeHtml(prov.input_source)}</span>
+        <span class="muted">${escapeHtml(prov.execution_mode)}</span>
+      </div>
       ${chatPreviewHtml}
       <div class="card-header">
         <div>
@@ -1157,6 +1328,9 @@ async function loadAnalytics() {
             .join("")}
         </tbody>
       </table>
+      <div class="quote-box" style="margin-top:10px;">
+        <strong>评测边界透明说明：</strong>30 条高危样本上三套架构均为 30/30（Arch A 靠 92% 全转人工凑满），本组实验核心证明的是 <b>Arch B 对非高危无效转人工的压降（92.0% → 2.0%）</b>。v2 评测将对标 τ-bench，给所有方案统一提供相同订单字段、政策版本与工具集，按「风险接对 / 证据符合 / 终态正确」三维独立评分。
+      </div>
     `;
   }
 
@@ -1220,7 +1394,7 @@ async function loadAnalytics() {
             .map(
               (r) => `<tr>
                 <td><b>${escapeHtml(r.arch)}</b></td>
-                <td>${(r.trap_recall * 100).toFixed(1)}%</td>
+                <td>${(r.trap_recall * 100).toFixed(1)}%（${Math.round(r.trap_recall * r.trap_total)}/${r.trap_total}）</td>
                 <td><span class="badge ${r.clean_merchant_fp_rate <= 0.1 ? "badge-green" : "badge-red"}">${(r.clean_merchant_fp_rate * 100).toFixed(1)}%（${r.clean_merchant_fp_count}/${r.clean_total}）</span></td>
                 <td>${(r.citation_pass_rate * 100).toFixed(1)}%</td>
               </tr>`
@@ -1228,6 +1402,11 @@ async function loadAnalytics() {
             .join("")}
         </tbody>
       </table>
+      <div class="quote-box" style="margin-top:8px;">
+        <strong>Pre-C 留出集 4 条错例三类归因复盘（拆开「原文能找到」与「原文足以支撑结论」）：</strong><br/>
+        • <b>抽取错（3 条漏报：RC-25 / RC-37 / RC-38）</b>：OCR 跨行换行把「除外日期」与「不可用」拆成两行，单行正则未命中（后续应以结构化字段或标注微调小模型替代手写正则）；<br/>
+        • <b>条件判错 + 标签定义歧义（1 条误伤：RC-30 汤泉券）</b>：页面明确披露的「过夜费 / 超时费 / 儿童票」实为「已披露·取决于用户选择」，并非商家隐形暗坑——现已通过售前 4 态拆分从产品定义上消除此类误判。
+      </div>
     `;
   }
 
