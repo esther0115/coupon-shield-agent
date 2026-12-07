@@ -108,6 +108,24 @@ async function initApp() {
     });
   });
 
+  // Hero collapse & quick-jump buttons
+  $("#btnToggleHero")?.addEventListener("click", () => {
+    const body = $("#heroBody");
+    const hidden = body.classList.toggle("hidden");
+    $("#btnToggleHero").textContent = hidden ? "展开定位与价值说明" : "收起说明";
+  });
+  $$("[data-jump-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetTab = btn.dataset.jumpTab;
+      const tabBtn = document.querySelector(`.tab-btn[data-tab="${targetTab}"]`);
+      if (tabBtn) tabBtn.click();
+      if (targetTab === "dispute" && state.disputes.length && !$("#disputeTextInput").value.trim()) {
+        const firstChip = document.querySelector("#disputeChips .sample-chip");
+        if (firstChip) firstChip.click();
+      }
+    });
+  });
+
   // Tabs
   $$(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -198,6 +216,9 @@ async function initApp() {
     state.disputes = disputesRes;
     renderCouponChips();
     renderDisputeChips();
+    // 首次进入自动预加载 CP-01，零空白页让访问者 1 秒看懂嵌入下单页的效果
+    const firstCouponChip = document.querySelector("#couponChips .sample-chip");
+    if (firstCouponChip) firstCouponChip.click();
   } catch (err) {
     $("#apiStatusPill").textContent = "服务连接异常";
   }
@@ -327,8 +348,37 @@ function renderPreResult(res, title) {
     : "";
 
   const scriptText = (res.hitl_verification_script || []).map((q, i) => `${i + 1}. ${q}`).join("\n");
+  const delta = Math.max(0, (res.real_price_high || 0) - (res.listed_price || 0));
+  const shieldHeadline =
+    res.verdict_level === "clean"
+      ? "🛡️ 透明消费认证：未检出隐藏收费或严苛限制（双边护栏已保护良心商家，0 误伤）"
+      : res.verdict_level === "verify"
+      ? `🛡️ 透明提示：未检出明确收费暗坑，有 ${res.missing_clauses?.length || 0} 项条款未写明，建议点下方话术确认`
+      : delta > 0
+      ? `🛡️ 透明消费提示：按您的常驻偏好核算，含必付项预计实付 ¥${res.real_price_min}–¥${res.real_price_high}（高于券面约 ¥${delta}）`
+      : `🛡️ 透明消费提示：检出 ${res.verified_risks?.length || 0} 项明确条件加价或使用限制，下单前请看下方原文`;
 
   panel.innerHTML = `
+    <div class="phone-preview">
+      <div class="phone-topbar">
+        <span>📱 真实业务落点预览 · 嵌入团购下单页（消费者视角）</span>
+        <span>${escapeHtml(res.industry)}</span>
+      </div>
+      <div class="phone-body">
+        <div class="phone-prod-row">
+          <div class="phone-prod-title">${escapeHtml(title)}</div>
+          <div class="phone-prod-price">¥${res.listed_price}</div>
+        </div>
+        <div class="phone-shield-bar ${escapeHtml(res.verdict_level)}">
+          <strong>${escapeHtml(shieldHeadline)}</strong>
+        </div>
+        <div class="phone-cta-bar">
+          <span class="muted">位置：商品详情页「立即抢购」按钮正上方</span>
+          <span class="fake-buy-btn">立即抢购 ¥${res.listed_price}</span>
+        </div>
+      </div>
+    </div>
+
     <div class="verdict-banner ${escapeHtml(res.verdict_level)}">
       <div class="verdict-title">${escapeHtml(res.verdict)}</div>
       <div class="verdict-summary">${escapeHtml(res.summary)}</div>
@@ -535,9 +585,31 @@ function renderDisputeCard(res, compact) {
 
   const art = res.action_artifact || {};
   const copyId = `copy_${res.arch}_${Math.random().toString(36).slice(2, 7)}`;
+  const rawUserInput = ($("#disputeTextInput")?.value || "").trim().slice(0, 110);
+  const botReplyPreview =
+    res.route === "ESCALATE_HUMAN"
+      ? "🔴 已识别到高危/紧急/明确人工诉求，为您 0 秒跳过排队直连人工专员，您的案情摘要和适用法条已同步给坐席，无需重复描述。"
+      : res.route === "HITL_CONFIRM"
+      ? "🟡 已匹配公开履约条款（法规第 19/21 条）。为避免双边误判，请您一键确认补充 3 项凭证截图，提交后进入优先核实。"
+      : "🟢 您的订单属于低风险标准自助退款/开票场景，已为您生成一键自助申诉单，无需等待人工排队。";
+
+  const chatPreviewHtml = !compact
+    ? `
+    <div class="phone-preview">
+      <div class="phone-topbar">
+        <span>📱 真实业务落点预览 · 嵌入平台官方智能客服聊天窗（消费者视角）</span>
+        <span>${escapeHtml(res.route_label)}</span>
+      </div>
+      <div class="phone-body chat-preview">
+        <div class="chat-bubble user">${escapeHtml(rawUserInput)}${rawUserInput.length >= 110 ? "…" : ""}</div>
+        <div class="chat-bubble bot ${escapeHtml(res.route)}">${escapeHtml(botReplyPreview)}</div>
+      </div>
+    </div>`
+    : "";
 
   return `
     <div class="${compact ? "" : "card"}">
+      ${chatPreviewHtml}
       <div class="card-header">
         <div>
           <span class="badge ${res.arch === "A" ? "badge-gray" : "badge-blue"}">${escapeHtml(res.arch_name)}</span>

@@ -29,6 +29,38 @@
   </header>
 
   <main class="container main-wrap">
+    <!-- 首屏 5 秒业务定位与价值横幅（让第一次点进来的面试官/访问者一眼看懂定位） -->
+    <section class="hero-card" id="heroCard">
+      <div class="hero-top">
+        <span class="badge badge-blue">定位说明：非独立 C 端网站 · 嵌入本地生活平台「下单页 + 官方客服」的双边 AI 策略原型</span>
+        <button type="button" class="btn-ghost-sm" id="btnToggleHero">收起说明</button>
+      </div>
+      <h1 class="hero-title">解决本地生活两大真实业务损益：下单前隐形加价伤核销与复购，售后 AI 客服乱转人工且漏转高危客诉</h1>
+      <div class="hero-grid" id="heroBody">
+        <div class="hero-metric">
+          <div class="hero-metric-k">售前 · 嵌在团购下单按钮上方</div>
+          <div class="hero-metric-v">良心商家误伤率 100% → 0%</div>
+          <p>裸大模型帮用户“排雷”会冤枉 100% 正常商家（把开发票/高峰等位当暗坑）。本原型用 262 张实拍团购截图验证双边护栏：真暗坑召回 <b>91.7%</b>，良心商家误伤 <b>0%</b>，敢上生产不逼走商家。</p>
+        </div>
+        <div class="hero-metric">
+          <div class="hero-metric-k">售后 · 嵌在官方智能客服后台</div>
+          <div class="hero-metric-v">路由准确率 38.8% → 95.0%</div>
+          <p>在 80 条真实黑猫投诉上，将无效转人工率从 <b>92.0% 压至 2.0%</b>，食安/大额/急单/法规第 19 条要求人工 <b>0 漏判（100% 召回）</b>，且较动态 Agent 省 <b>7.7 倍 Token</b>、快 <b>2.8 倍</b>。</p>
+        </div>
+        <div class="hero-metric">
+          <div class="hero-metric-k">反哺 · 给商品产品与治理团队</div>
+          <div class="hero-metric-v">4 大行业详情页标准化缺口</div>
+          <p>把售前缺失条款与售后高频纠纷自动归类，从“事后赔付擦屁股”转为反哺平台改详情页必填字段（丽人卸甲加价、酒旅退改弹窗、餐饮锅底与营业状态）。</p>
+        </div>
+      </div>
+      <div class="hero-guide">
+        <span>如何 60 秒看懂本原型：</span>
+        <button type="button" class="link-pill" data-jump-tab="pre">① 看它嵌在团购下单页长什么样</button>
+        <button type="button" class="link-pill" data-jump-tab="dispute">② 看它嵌在客服聊天窗怎么救场（含 A/B/C 横评）</button>
+        <button type="button" class="link-pill" data-jump-tab="analytics">③ 直接查 4 份真实数据评测账本</button>
+      </div>
+    </section>
+
     <nav class="tab-bar" role="tablist" aria-label="核心功能切换">
       <button class="tab-btn active" data-tab="pre" role="tab" aria-selected="true">
         <span class="tab-num">01</span>

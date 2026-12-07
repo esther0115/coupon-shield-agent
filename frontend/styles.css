@@ -167,8 +167,230 @@ body {
 
 /* Navigation Tabs */
 .main-wrap {
-  padding-top: 20px;
+  padding-top: 18px;
   padding-bottom: 48px;
+}
+
+/* 5-Second Executive Context Hero */
+.hero-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.hero-title {
+  margin: 0 0 14px;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.hero-metric {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.hero-metric-k {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.hero-metric-v {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--primary);
+  margin: 4px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-metric p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.hero-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.link-pill {
+  border: 1px solid #bfdbfe;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-pill:hover {
+  background: #dbeafe;
+}
+
+/* Embedded In-App Mobile Preview Frame */
+.phone-preview {
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: #f8fafc;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.phone-topbar {
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  padding: 7px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.phone-body {
+  padding: 12px 14px;
+}
+
+.phone-prod-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.phone-prod-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.phone-prod-price {
+  font-size: 17px;
+  font-weight: 800;
+  color: #dc2626;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.phone-shield-bar {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+}
+
+.phone-shield-bar.risk {
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: #7f1d1d;
+}
+
+.phone-shield-bar.verify {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: #78350f;
+}
+
+.phone-shield-bar.clean {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: #064e3b;
+}
+
+.phone-cta-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.fake-buy-btn {
+  background: #ef4444;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 18px;
+  border-radius: 999px;
+}
+
+/* Embedded In-App Customer Service Chat Preview */
+.chat-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-bubble {
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.chat-bubble.user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: #fff;
+  border-bottom-right-radius: 3px;
+}
+
+.chat-bubble.bot {
+  align-self: flex-start;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-bottom-left-radius: 3px;
+}
+
+.chat-bubble.bot.ESCALATE_HUMAN {
+  border-left: 4px solid var(--red);
+  background: var(--red-bg);
+}
+
+.chat-bubble.bot.HITL_CONFIRM {
+  border-left: 4px solid var(--amber);
+  background: var(--amber-bg);
+}
+
+.chat-bubble.bot.AI_SELF_SOLVE {
+  border-left: 4px solid var(--green);
+  background: var(--green-bg);
 }
 
 .tab-bar {
@@ -907,7 +1129,7 @@ table.eval-table th {
 }
 
 @media (max-width: 920px) {
-  .grid-two, .compare-grid {
+  .grid-two, .compare-grid, .hero-grid {
     grid-template-columns: 1fr;
   }
   .kpi-grid {
