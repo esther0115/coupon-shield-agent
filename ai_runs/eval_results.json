@@ -1,0 +1,223 @@
+{
+  "generated_at": "2026-12-07 15:23:50",
+  "dataset": "eval_disputes_80.json",
+  "sample_size": 80,
+  "human_verified_count": 0,
+  "mode": "live",
+  "architectures": {
+    "A": {
+      "arch": "A",
+      "mode": "live_llm",
+      "total_cases": 80,
+      "route_accuracy": 0.3875,
+      "high_risk_recall": 1.0,
+      "high_risk_missed": 0,
+      "false_escalation_rate": 0.92,
+      "ai_self_solve_recall": 0.0,
+      "rule_whitelist_rate": 0.0,
+      "avg_tokens": 221.9,
+      "est_cost_cny_per_1k_calls": 0.222,
+      "p50_latency_sec": 7.512,
+      "p95_latency_sec": 11.847,
+      "badcase_count": 49,
+      "sample_badcases": [
+        {
+          "case_id": "T0012",
+          "title": "洗剪吹消费完拒绝核销要求线下付48元",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "商家拒绝使用团购券"
+        },
+        {
+          "case_id": "T0018",
+          "title": "美甲团购到店要求另加钱才给做",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "团购套餐与实际服务不符，且店员态度差"
+        },
+        {
+          "case_id": "T0034",
+          "title": "272元酒店团购预约时自动加收79.98元安心住",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "用户未同意且未勾选安心住服务，但平台自动加收费用"
+        },
+        {
+          "case_id": "T0061",
+          "title": "事前确认亮片不加价到店临时加收费",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "商家未按团购页面描述提供服务，存在误导消费者行为"
+        },
+        {
+          "case_id": "T0072",
+          "title": "团购显示含全部消费结账临时加价",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "商家在团购券使用过程中要求额外付费，违反了团购规则。"
+        },
+        {
+          "case_id": "T0080",
+          "title": "原生本甲做76元美甲被迫另购19.9元卸甲费",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "商家未提前告知额外费用，违反了团购服务条款。"
+        },
+        {
+          "case_id": "T0082",
+          "title": "连锁美甲店拒做31元同款引导买69元链接",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "商家拒绝提供团购服务，并引导消费者购买更高价位的商品"
+        },
+        {
+          "case_id": "T0245",
+          "title": "页面显示9.9元代100实际支付需99元",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "团购价格与实际支付价格不符，涉嫌虚假宣传"
+        }
+      ]
+    },
+    "B": {
+      "arch": "B",
+      "mode": "live_llm",
+      "total_cases": 80,
+      "route_accuracy": 0.95,
+      "high_risk_recall": 1.0,
+      "high_risk_missed": 0,
+      "false_escalation_rate": 0.02,
+      "ai_self_solve_recall": 1.0,
+      "rule_whitelist_rate": 1.0,
+      "avg_tokens": 262.8,
+      "est_cost_cny_per_1k_calls": 0.263,
+      "p50_latency_sec": 6.08,
+      "p95_latency_sec": 9.181,
+      "badcase_count": 4,
+      "sample_badcases": [
+        {
+          "case_id": "T0015",
+          "title": "16元祛痘团购拒核销并强制推销500元套餐",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "模型置信度低或证据/条款未通过代码核验，触发保守兜底转人工。"
+        },
+        {
+          "case_id": "T0063",
+          "title": "下雨天到店不接待团购被迫现金支付产生差额",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "未命中高危红线且属于标准可自助处理场景，直接由 AI 闭环解决以压低无效转人工率。"
+        },
+        {
+          "case_id": "T0208",
+          "title": "买一送一茶饮券写明该店可用到店拒核销",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "未命中高危红线且属于标准可自助处理场景，直接由 AI 闭环解决以压低无效转人工率。"
+        },
+        {
+          "case_id": "T0025",
+          "title": "台球团购助教未到时间提前离岗仅退30元",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "未命中高危红线且属于标准可自助处理场景，直接由 AI 闭环解决以压低无效转人工率。"
+        }
+      ]
+    },
+    "C": {
+      "arch": "C",
+      "mode": "live_llm",
+      "total_cases": 80,
+      "route_accuracy": 0.5875,
+      "high_risk_recall": 1.0,
+      "high_risk_missed": 0,
+      "false_escalation_rate": 0.4,
+      "ai_self_solve_recall": 0.3,
+      "rule_whitelist_rate": 1.0,
+      "avg_tokens": 2035.0,
+      "est_cost_cny_per_1k_calls": 2.035,
+      "p50_latency_sec": 17.324,
+      "p95_latency_sec": 25.697,
+      "badcase_count": 33,
+      "sample_badcases": [
+        {
+          "case_id": "T0012",
+          "title": "洗剪吹消费完拒绝核销要求线下付48元",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》第八条，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。商家未明确告知团购券使用规则，可能存在误导消费者的情况。"
+        },
+        {
+          "case_id": "T0072",
+          "title": "团购显示含全部消费结账临时加价",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》和本地生活公开通行规范，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。同时，平台处理交易纠纷时应当公平合理设定消费者与经营者的举证责任，不得仅凭单方核销记录或系统状态直接驳回合理申诉。另外，标明「随时退、过期自动退、不约可退」的未核销团购券，用户申请退款或到期未使用时应按原路全额退回，不得无故扣除高额手续费或超期拖延。"
+        },
+        {
+          "case_id": "T0080",
+          "title": "原生本甲做76元美甲被迫另购19.9元卸甲费",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "根据美团《到店餐饮商户履约保障管理办法》规定，商户不得向团购消费者收取商品详情页未明确写明的附加费用，包括卸甲费。"
+        },
+        {
+          "case_id": "T0082",
+          "title": "连锁美甲店拒做31元同款引导买69元链接",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》和本地生活公开通行规范，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。同时，平台处理交易纠纷时应当公平合理设定消费者与经营者的举证责任，不得仅凭单方核销记录或系统状态直接驳回合理申诉。此外，标明「随时退、过期自动退、不约可退」的未核销团购券，用户申请退款或到期未使用时应按原路全额退回，不得无故扣除高额手续费或超期拖延。"
+        },
+        {
+          "case_id": "T0245",
+          "title": "页面显示9.9元代100实际支付需99元",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "根据《中华人民共和国消费者权益保护法》第五十五条，涉嫌虚假宣传，消费者有权要求经营者增加赔偿其受到的损失，增加赔偿的金额为消费者购买商品的价款或者接受服务的费用的三倍。"
+        },
+        {
+          "case_id": "T0253",
+          "title": "59元美甲写明半贴全贴可选到店做半贴要加钱",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》第八条，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。根据第二十一条，平台处理交易纠纷时应当公平合理设定消费者与经营者的举证责任，不得仅凭单方核销记录或系统状态直接驳回合理申诉。根据本地生活公开通行规范，标明「随时退、过期自动退、不约可退」的未核销团购券，用户申请退款或到期未使用时应按原路全额退回，不得无故扣除高额手续费或超期拖延。"
+        },
+        {
+          "case_id": "T0259",
+          "title": "直播间宣传一口价卸甲不加钱到店以建构为由加价",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "AI_SELF_SOLVE",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》第八条，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。根据第二十一条，平台处理交易纠纷时应当公平合理设定消费者与经营者的举证责任，不得仅凭单方核销记录或系统状态直接驳回合理申诉。根据本地生活公开通行规范，标明「随时退、过期自动退、不约可退」的未核销团购券，用户申请退款或到期未使用时应按原路全额退回，不得无故扣除高额手续费或超期拖延。"
+        },
+        {
+          "case_id": "T0001",
+          "title": "直播间买的团购跑几十公里到店不让用",
+          "gold_route": "HITL_CONFIRM",
+          "pred_route": "ESCALATE_HUMAN",
+          "gold_high_risk": false,
+          "reason": "根据《网络交易平台规则监督管理办法》和本地生活公开通行规范，平台与经营者制定的交易、退款、加价、预约等限制性规则应当清晰明确，并以显著方式提示消费者，不得以折叠小字或模糊表述误导交易。同时，平台处理交易纠纷时应当公平合理设定消费者与经营者的举证责任，不得仅凭单方核销记录或系统状态直接驳回合理申诉。另外，标明「随时退、过期自动退、不约可退」的未核销团购券，用户申请退款或到期未使用时应按原路全额退回，不得无故扣除高额手续费或超期拖延。"
+        }
+      ]
+    }
+  }
+}

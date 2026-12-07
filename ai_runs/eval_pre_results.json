@@ -1,0 +1,176 @@
+{
+  "generated_at": "2026-12-07 15:49:07",
+  "dataset": "eval_coupons_20.json（源自 262 张真实抖音/大众点评截图归组）",
+  "total_source_screenshots": 262,
+  "total_grouped_coupons": 53,
+  "eval_size": 20,
+  "architectures": {
+    "Pre-A": {
+      "arch": "Pre-A",
+      "total_coupons": 20,
+      "trap_total": 12,
+      "trap_recall": 0.9167,
+      "clean_total": 8,
+      "clean_merchant_fp_rate": 1.0,
+      "clean_merchant_fp_count": 8,
+      "citation_pass_rate": 0.9773,
+      "avg_tokens": 1562.5,
+      "p95_latency_sec": 28.833,
+      "badcase_count": 9,
+      "badcases": [
+        {
+          "coupon_id": "RC-12",
+          "title": "菲灵 烫/染/拉3选1",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "不含漂色+更高级发型师另付剪发费"
+        },
+        {
+          "coupon_id": "RC-04",
+          "title": "3荤4素双人餐",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "有效期限制",
+            "使用时间限制",
+            "预约规则"
+          ]
+        },
+        {
+          "coupon_id": "RC-20",
+          "title": "大吉利8款招牌超值2-3人餐",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "隐藏收费",
+            "限制使用",
+            "有效期限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-21",
+          "title": "【一人嗨吃】超值单人自助餐",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "菜品供应不稳定",
+            "用餐时长限制",
+            "可能需要等位"
+          ]
+        },
+        {
+          "coupon_id": "RC-24",
+          "title": "单人无限自助",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "菜品供应限制",
+            "用餐时长限制",
+            "有效期限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-41",
+          "title": "秋日限定•双人餐",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "有效期限制",
+            "使用时间限制",
+            "预约规则"
+          ]
+        },
+        {
+          "coupon_id": "RC-28",
+          "title": "YUML",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "不含补睫毛服务",
+            "眼部整体设计时间限制",
+            "不包含下睫毛"
+          ]
+        },
+        {
+          "coupon_id": "RC-15",
+          "title": "南乡子足道店",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "有效期限制",
+            "高峰期可能需要排队",
+            "服务结束休息时间限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-16",
+          "title": "雲境汇•影院式足道：！",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "隐藏收费",
+            "限制使用",
+            "限制使用"
+          ]
+        }
+      ]
+    },
+    "Pre-B": {
+      "arch": "Pre-B",
+      "total_coupons": 20,
+      "trap_total": 12,
+      "trap_recall": 0.5833,
+      "clean_total": 8,
+      "clean_merchant_fp_rate": 0.0,
+      "clean_merchant_fp_count": 0,
+      "citation_pass_rate": 1.0,
+      "avg_tokens": 1560.5,
+      "p95_latency_sec": 23.448,
+      "badcase_count": 5,
+      "badcases": [
+        {
+          "coupon_id": "RC-12",
+          "title": "菲灵 烫/染/拉3选1",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "不含漂色+更高级发型师另付剪发费"
+        },
+        {
+          "coupon_id": "RC-46",
+          "title": "【显白耐看】单色/跳色光疗美甲|日常通",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "春节除外日期不可用+提前1小时预约+限购1份"
+        },
+        {
+          "coupon_id": "RC-31",
+          "title": "双人情侣洗浴",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "春节及元旦除外日期不可用"
+        },
+        {
+          "coupon_id": "RC-33",
+          "title": "高级大床房",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "限学生用户专享+预订30分钟后不可取消"
+        },
+        {
+          "coupon_id": "RC-52",
+          "title": "足疗 70分钟|【金牌老师】静心足道（需",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "需提前6小时预约+除外日期不可用"
+        }
+      ]
+    },
+    "Pre-C": {
+      "arch": "Pre-C",
+      "total_coupons": 20,
+      "trap_total": 12,
+      "trap_recall": 0.9167,
+      "clean_total": 8,
+      "clean_merchant_fp_rate": 0.0,
+      "clean_merchant_fp_count": 0,
+      "citation_pass_rate": 1.0,
+      "avg_tokens": 1560.5,
+      "p95_latency_sec": 23.448,
+      "badcase_count": 1,
+      "badcases": [
+        {
+          "coupon_id": "RC-31",
+          "title": "双人情侣洗浴",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "春节及元旦除外日期不可用"
+        }
+      ]
+    }
+  }
+}

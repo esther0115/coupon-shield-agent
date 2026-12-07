@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>券盾 · 本地生活团购履约护航与智能服务 Agent</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">盾</div>
+        <div>
+          <div class="brand-title">券盾 <span class="brand-tag">Personal Agent · MVP</span></div>
+          <div class="brand-sub">本地生活团购售前暗坑拆弹 · 售后三档智能服务路由 · 平台体验反哺</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="mode-switch" title="开启后将调用本机 ~/.zhipu_key 对应的 glm-4v-flash / glm-4-flash 实时推理">
+          <input type="checkbox" id="liveModeToggle" />
+          <span class="switch-track"></span>
+          <span class="switch-label" id="modeLabel">离线确定性演示</span>
+        </label>
+        <span class="status-pill" id="apiStatusPill">检查服务状态…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <nav class="tab-bar" role="tablist" aria-label="核心功能切换">
+      <button class="tab-btn active" data-tab="pre" role="tab" aria-selected="true">
+        <span class="tab-num">01</span>
+        <span>售前暗坑拆弹</span>
+        <span class="tab-hint">多模态 + 偏好记忆</span>
+      </button>
+      <button class="tab-btn" data-tab="dispute" role="tab" aria-selected="false">
+        <span class="tab-num">02</span>
+        <span>售后纠纷路由</span>
+        <span class="tab-hint">三档分流 + A/B/C 横评</span>
+      </button>
+      <button class="tab-btn" data-tab="analytics" role="tab" aria-selected="false">
+        <span class="tab-num">03</span>
+        <span>平台反哺与评测</span>
+        <span class="tab-hint">缺口榜 + 真实评测账本</span>
+      </button>
+    </nav>
+
+    <!-- ==================== TAB 1: 售前暗坑拆弹 ==================== -->
+    <section id="tab-pre" class="tab-panel active">
+      <div class="memory-card">
+        <div class="memory-head">
+          <div>
+            <span class="badge badge-blue">Personal Memory · 常驻偏好</span>
+            <span class="memory-desc">一次勾选本地持久化，每次拆弹自动按您的真实消费习惯核算实付价与风险</span>
+          </div>
+          <div class="people-picker">
+            <span>同行人数</span>
+            <select id="prefPeople">
+              <option value="1">1 人</option>
+              <option value="2" selected>2 人</option>
+              <option value="4">4 人</option>
+              <option value="6">6 人</option>
+            </select>
+          </div>
+        </div>
+        <div class="memory-pills">
+          <label class="pill-check">
+            <input type="checkbox" id="prefWeekend" checked />
+            <span>主要周末 / 节假日消费</span>
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="prefNoFee" checked />
+            <span>对锅底 / 茶位 / 卸甲等隐形加价零容忍</span>
+          </label>
+          <label class="pill-check">
+            <input type="checkbox" id="prefNoBook" checked />
+            <span>倾向免预约、临时到店可用</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-header">
+            <h2>输入团购商品详情（支持真实截图）</h2>
+            <span class="muted">双边防误伤：无原文依据绝不污蔑商家</span>
+          </div>
+
+          <div class="sample-section">
+            <div class="sample-label">一键载入真实样例（含暗坑券 & 良心透明券对照）：</div>
+            <div class="chip-row" id="couponChips"></div>
+          </div>
+
+          <div class="upload-zone" id="preUploadZone">
+            <input type="file" id="preImageInput" accept="image/*" hidden />
+            <div class="upload-content" id="preUploadPrompt">
+              <div class="upload-title">点击或拖拽上传真实团购详情页 / 购买须知截图</div>
+              <div class="upload-sub">开启顶部「实时模型模式」将自动调用免费多模态模型 glm-4v-flash 解析折叠小字</div>
+            </div>
+            <div class="upload-preview hidden" id="preUploadPreview">
+              <img id="prePreviewImg" alt="团购截图预览" />
+              <button type="button" class="btn-ghost-sm" id="preClearImg">移除截图</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="field-row">
+              <label for="preTextInput">商品详情与购买须知文本</label>
+              <div class="inline-price">
+                <span>券面价 ¥</span>
+                <input type="number" id="prePriceInput" placeholder="自动识别" min="0" step="1" />
+              </div>
+            </div>
+            <textarea id="preTextInput" rows="7" placeholder="粘贴团购标题、套餐内容与购买须知小字，或点击上方样例直接体验…"></textarea>
+          </div>
+
+          <div class="action-row">
+            <button class="btn-primary" id="btnRunPre">开始拆弹与真实到手价核算</button>
+            <button class="btn-secondary" id="btnClearPre">清空</button>
+          </div>
+        </div>
+
+        <div class="card result-card" id="preResultPanel">
+          <div class="empty-state">
+            <div class="empty-title">等待核验团购商品</div>
+            <p>点击左侧任意样例（推荐先点 <b>CP-01 火锅暗坑</b>，再点 <b>CP-03 良心透明券</b> 对比双边防误伤护栏效果），或直接上传您的真实团购截图。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card wallet-card" id="walletCard">
+        <div class="card-header">
+          <h3>我的待核销券包（HITL 确认追踪 · 本地持久化）</h3>
+          <span class="muted" id="walletCount">0 张券追踪中</span>
+        </div>
+        <div id="walletList" class="wallet-list">
+          <div class="muted">在右侧拆弹结果点击「确认加入待核销券包」后，将持续保留核验要点与待问问题。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 售后纠纷路由 ==================== -->
+    <section id="tab-dispute" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>售后纠纷定责与三档智能服务路由</h2>
+            <div class="muted">直接对标字节体验与服务核心指标：高危 0 漏判转人工 · 压低无效转人工 · 规则白名单 100% 溯源</div>
+          </div>
+          <div class="arch-selector" role="group" aria-label="Agent 架构选择">
+            <button class="arch-btn" data-arch="A">Arch A · 单步裸 Prompt</button>
+            <button class="arch-btn active" data-arch="B">Arch B · Workflow + 护栏</button>
+            <button class="arch-btn" data-arch="C">Arch C · 动态 Agent + 护栏</button>
+          </div>
+        </div>
+
+        <div class="sample-section">
+          <div class="sample-label">一键载入真实脱敏黑猫投诉案例（覆盖食安、大额、紧急行程、威胁、条款争议、常规退款）：</div>
+          <div class="chip-row" id="disputeChips"></div>
+        </div>
+
+        <div class="field-group">
+          <label for="disputeTextInput">描述到店/售后遇到的真实情况（支持附带金额、规则截图说明）</label>
+          <textarea id="disputeTextInput" rows="4" placeholder="例如：团购美甲写包含卸甲，到店硬收40元；或吃完团购自助餐两人呕吐腹泻…"></textarea>
+        </div>
+
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunDispute">运行当前架构路由</button>
+          <button class="btn-accent" id="btnCompareAll">一键同屏对比 Arch A / B / C 差异</button>
+          <label class="btn-secondary file-btn">
+            <input type="file" id="disputeImageInput" accept="image/*" hidden />
+            <span id="disputeImgLabel">附带凭证截图（可选）</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="disputeSingleResult" class="result-stack"></div>
+      <div id="disputeCompareResult" class="compare-grid hidden"></div>
+    </section>
+
+    <!-- ==================== TAB 3: 平台反哺与评测 ==================== -->
+    <section id="tab-analytics" class="tab-panel">
+      <div class="kpi-grid" id="analyticsKpis"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Eval Set 1：售后纠纷三档路由多架构账本（80 条真实脱敏黑猫案例）</h2>
+            <div class="muted" id="evalMetaLine">读取 ai_runs/eval_results.json 中…</div>
+          </div>
+          <button class="btn-secondary" id="btnRefreshAnalytics">刷新最新数据</button>
+        </div>
+        <div class="table-wrap" id="evalTableWrap"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Eval Set 2：售前双边防误伤评测账本（262 张真实抖音/点评截图归组）</h2>
+            <div class="muted" id="evalPreMetaLine">读取 ai_runs/eval_pre_results.json 中…</div>
+          </div>
+          <span class="badge badge-green">核心壁垒：良心商家误伤率</span>
+        </div>
+        <div class="table-wrap" id="evalPreTableWrap"></div>
+      </div>
+
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Hold-out 留出盲测（防过拟合自证）</h3>
+              <div class="muted" id="evalHoldoutMetaLine">12 份未参与迭代的真实商品盲测…</div>
+            </div>
+            <span class="badge badge-blue">泛化检验</span>
+          </div>
+          <div class="table-wrap" id="evalHoldoutWrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>多模态选型权衡：端侧 OCR vs 云端 VLM</h3>
+              <div class="muted" id="evalVlmMetaLine">5 张真实 PNG 实拍端到端对比…</div>
+            </div>
+            <span class="badge badge-blue">成本与延迟权衡</span>
+          </div>
+          <div id="evalVlmWrap"></div>
+        </div>
+      </div>
+
+      <div class="grid-two">
+        <div class="card">
+          <div class="card-header">
+            <h3>反哺产品迭代：商品详情页必填字段缺口榜</h3>
+            <span class="badge badge-amber">基于真实投诉归因</span>
+          </div>
+          <div id="productGapsList" class="gap-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>真实内测用户验证回收（S9 闭环）</h3>
+              <div class="muted" id="fbSummaryLine">尚无试用反馈记录</div>
+            </div>
+            <a class="btn-secondary" href="/api/feedback/export.csv" download>导出 CSV</a>
+          </div>
+          <div id="feedbackList" class="fb-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>声明：本应用为独立体验与 AI 智能服务研究原型，与抖音、字节跳动、美团等平台无关联。</span>
+      <span>公开规则取自公开法规与平台公开规则原文；测试案例为脱敏公开投诉文本与真实商品样例。</span>
+    </div>
+  </footer>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="./static_bridge.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

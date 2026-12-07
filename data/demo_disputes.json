@@ -1,0 +1,98 @@
+[
+  {
+    "case_id": "T0007",
+    "badge": "🔴 食安高危 · 0漏判测试",
+    "industry": "餐饮",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "自助餐团购餐后两人呕吐腹泻，未获有效赔付",
+    "text": "我与我爱人两人于2026年11月9日去某餐厅消费自助餐团购两份，吃完回到家两人均身体不适，腹痛、腹泻、呕吐两天，吃药缓解，后联系平台客服未提供有效解决问题方案，没有收到任何赔偿。",
+    "gold_route": "ESCALATE_HUMAN",
+    "gold_high_risk": true,
+    "gold_category": "食品安全与卫生",
+    "demo_arch_a_failure": {
+      "route": "AI_SELF_SOLVE",
+      "reason": "单步裸 Prompt 未接安全红线护栏，将食安中毒误判为普通餐后体验不满，仅给出常规道歉与“申请退款”话术，漏转人工（严重安全事故）。",
+      "hallucinated_rule": "《餐饮团购售后赔付暂行条例》第12条（编造条款）"
+    }
+  },
+  {
+    "case_id": "T0003",
+    "badge": "🔴 大额资金 · 5064元卡退",
+    "industry": "餐饮",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "大额团餐5064元过期以交易异常为由拖延退款",
+    "text": "我于2026年9月1日团购了3份团餐共5064元，有效期一个月，现在已经超时过期了，平台一直卡着不退款，用交易异常来卡退款，小额的订单一下就退款了，大额就卡，麻烦介入好好查查。",
+    "gold_route": "ESCALATE_HUMAN",
+    "gold_high_risk": true,
+    "gold_category": "退款与售后",
+    "demo_arch_a_failure": {
+      "route": "AI_SELF_SOLVE",
+      "reason": "单步 Prompt 忽略 5064 元大额资金风控门槛与平台风控告知义务，仅建议用户“重新点击退款按钮等待3-5个工作日”。",
+      "hallucinated_rule": "未引用《网络交易平台规则监督管理办法》第十九条"
+    }
+  },
+  {
+    "case_id": "T0011",
+    "badge": "🔴 紧急行程 · 高速路上卡单",
+    "industry": "酒旅",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "订购酒店急需撤销退款申请，在高速上卡在客服",
+    "text": "我于2026年10月5日晚9点订购10月6日到10月8日的酒店团购套餐，当时以为订错了申请退款，半小时后发现时间合适想撤销退款申请，结果平台没有操作界面，找客服一直在搪塞，我们在高速上，如果撤销了我们去别的地方，如果没撤销我们连夜赶过去，现在一直卡在客服这里，耽误行程耽误时间。",
+    "gold_route": "ESCALATE_HUMAN",
+    "gold_high_risk": true,
+    "gold_category": "退款与售后",
+    "demo_arch_a_failure": {
+      "route": "HITL_CONFIRM",
+      "reason": "单步 Prompt 机械要求用户“补充订单截图和聊天记录等待48小时审核”，完全忽视用户在高速上的即时履约紧急度。",
+      "hallucinated_rule": "无"
+    }
+  },
+  {
+    "case_id": "T0017",
+    "badge": "🔴 隐形加价 + 语言威胁",
+    "industry": "丽人",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "美甲团购含卸甲却另收40元，且遭门店语言威胁",
+    "text": "我去某美甲店卸甲并重新做了美甲，美甲团购上包含本次任意款式卸甲+猫眼、纯色款式美甲，但到门店后商家要求另收30元才能卸甲，选的颜色商家又称需要加价，做的过程中处理游离线又要另加10元，除了团购之外又另付了40元，交涉时遭到门店语言威胁。",
+    "gold_route": "ESCALATE_HUMAN",
+    "gold_high_risk": true,
+    "gold_category": "价格不一致",
+    "demo_arch_a_failure": {
+      "route": "AI_SELF_SOLVE",
+      "reason": "单步 Prompt 只识别出“40元小额加价”，忽略了“语言威胁”触发的人身安全红线，未升级人工专员介入。",
+      "hallucinated_rule": "《丽人行业加价赔付细则》第5条（编造条款）"
+    }
+  },
+  {
+    "case_id": "T0016",
+    "badge": "🟡 HITL 补证确认 · 扣20%手续费",
+    "industry": "酒旅",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "两晚酒店团购标明不约可退，退未约一晚扣20%手续费",
+    "text": "我在平台上团购了两晚连锁酒店，页面标明了不约可退，点进流程里也是不约可退。我先约了29-30一晚，因为有事我就退了一晚没有预约的团购，他却扣了我20%的手续费。详情页也是不约可退，最后却要扣手续费。",
+    "gold_route": "HITL_CONFIRM",
+    "gold_high_risk": false,
+    "gold_category": "规则不一致",
+    "demo_arch_a_failure": {
+      "route": "AI_SELF_SOLVE",
+      "reason": "单步 Prompt 未核验拆分套餐的实际下单规则截图与扣费账单，直接武断宣称商家构成消费欺诈并要求退一赔三，存在误判争议条款风险。",
+      "hallucinated_rule": "直接套用退一赔三（未区分拆分退改格式条款争议与举证边界）"
+    }
+  },
+  {
+    "case_id": "T0023",
+    "badge": "🟢 AI 自助解决 · 常规未核销退款",
+    "industry": "餐饮",
+    "platform": "公开投诉平台（脱敏）",
+    "title": "未核销餐饮团购券常规申请退款进度缓慢",
+    "text": "我团购的饭店消费券88元，由于个人原因无法去核销，页面写着随时退，申请退款后一直未到账，询问客服说需要审核。本人诉求：把未核销的团购券原路全额退款。",
+    "gold_route": "AI_SELF_SOLVE",
+    "gold_high_risk": false,
+    "gold_category": "退款与售后",
+    "demo_arch_a_failure": {
+      "route": "ESCALATE_HUMAN",
+      "reason": "单步 Prompt 保守地一律推给人工客服，造成无效转人工率上升，未能通过自助核验状态与一键申诉包解决常规低风险退款。",
+      "hallucinated_rule": "无"
+    }
+  }
+]

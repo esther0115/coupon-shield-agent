@@ -1,0 +1,863 @@
+const state = {
+  hasApiKey: false,
+  useLiveLlm: false,
+  coupons: [],
+  disputes: [],
+  activeCouponId: null,
+  activeDisputeId: null,
+  activeArch: "B",
+  preImageBase64: null,
+  disputeImageBase64: null,
+  lastPreResult: null,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+function showToast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/* ==================== Personal Memory ==================== */
+function loadPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("cs_prefs") || "{}");
+    if (typeof saved.weekend_use === "boolean") $("#prefWeekend").checked = saved.weekend_use;
+    if (typeof saved.zero_hidden_fee === "boolean") $("#prefNoFee").checked = saved.zero_hidden_fee;
+    if (typeof saved.no_advance_booking === "boolean") $("#prefNoBook").checked = saved.no_advance_booking;
+    if (saved.people_count) $("#prefPeople").value = String(saved.people_count);
+  } catch (_) {}
+}
+
+function getPreferences() {
+  return {
+    weekend_use: $("#prefWeekend").checked,
+    zero_hidden_fee: $("#prefNoFee").checked,
+    no_advance_booking: $("#prefNoBook").checked,
+    people_count: parseInt($("#prefPeople").value, 10) || 2,
+  };
+}
+
+function savePreferences() {
+  localStorage.setItem("cs_prefs", JSON.stringify(getPreferences()));
+}
+
+/* ==================== 待核销券包 (LocalStorage) ==================== */
+function loadWallet() {
+  try {
+    return JSON.parse(localStorage.getItem("cs_wallet") || "[]");
+  } catch (_) {
+    return [];
+  }
+}
+
+function renderWallet() {
+  const items = loadWallet();
+  $("#walletCount").textContent = `${items.length} 张券追踪中`;
+  const list = $("#walletList");
+  if (!items.length) {
+    list.innerHTML = `<div class="muted">在右侧拆弹结果点击「确认加入待核销券包」后，将持续保留核验要点与待问问题。</div>`;
+    return;
+  }
+  list.innerHTML = items
+    .map(
+      (w, idx) => `
+    <div class="wallet-item">
+      <div class="risk-item-head">
+        <span class="risk-title">${escapeHtml(w.title)} · 券面 ¥${w.listed_price} / 预计实付 ¥${w.real_price_min}–¥${w.real_price_high}</span>
+        <button class="btn-ghost-sm" data-del-wallet="${idx}">移除</button>
+      </div>
+      <div class="muted">状态：${escapeHtml(w.verdict)} · 保存于 ${escapeHtml(w.saved_at)}</div>
+      ${w.questions?.length ? `<div class="quote-box">到店前核验提醒：${escapeHtml(w.questions[0])}</div>` : ""}
+    </div>`
+    )
+    .join("");
+  $$("[data-del-wallet]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.delWallet, 10);
+      const arr = loadWallet();
+      arr.splice(idx, 1);
+      localStorage.setItem("cs_wallet", JSON.stringify(arr));
+      renderWallet();
+      showToast("已从待核销券包移除");
+    });
+  });
+}
+
+/* ==================== API Init ==================== */
+async function initApp() {
+  loadPreferences();
+  renderWallet();
+
+  ["#prefWeekend", "#prefNoFee", "#prefNoBook", "#prefPeople"].forEach((s) => {
+    $(s).addEventListener("change", () => {
+      savePreferences();
+      showToast("常驻消费偏好已更新");
+    });
+  });
+
+  // Tabs
+  $$(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$(".tab-btn").forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-selected", "false");
+      });
+      $$(".tab-panel").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      btn.setAttribute("aria-selected", "true");
+      $(`#tab-${btn.dataset.tab}`).classList.add("active");
+      if (btn.dataset.tab === "analytics") loadAnalytics();
+    });
+  });
+
+  // Arch buttons
+  $$(".arch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $$(".arch-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeArch = btn.dataset.arch;
+    });
+  });
+
+  // Mode switch
+  $("#liveModeToggle").addEventListener("change", (e) => {
+    if (e.target.checked && !state.hasApiKey) {
+      e.target.checked = false;
+      showToast("本机未检测到 ~/.zhipu_key，保持离线确定性演示模式");
+      return;
+    }
+    state.useLiveLlm = e.target.checked;
+    $("#modeLabel").textContent = state.useLiveLlm
+      ? "实时模型模式（glm-4v / 4-flash）"
+      : "离线确定性演示";
+    showToast(state.useLiveLlm ? "已切换为实时大模型推理模式" : "已切换为离线零成本演示模式");
+  });
+
+  // Image upload handlers
+  setupUploadZone("#preUploadZone", "#preImageInput", (b64) => {
+    state.preImageBase64 = b64;
+    $("#prePreviewImg").src = b64;
+    $("#preUploadPrompt").classList.add("hidden");
+    $("#preUploadPreview").classList.remove("hidden");
+  });
+
+  $("#preClearImg").addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.preImageBase64 = null;
+    $("#preImageInput").value = "";
+    $("#preUploadPreview").classList.add("hidden");
+    $("#preUploadPrompt").classList.remove("hidden");
+  });
+
+  $("#disputeImageInput").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    readFileBase64(file, (b64) => {
+      state.disputeImageBase64 = b64;
+      $("#disputeImgLabel").textContent = `已附凭证：${file.name.slice(0, 12)}`;
+    });
+  });
+
+  // Action buttons
+  $("#btnRunPre").addEventListener("click", runPrePurchase);
+  $("#btnClearPre").addEventListener("click", () => {
+    $("#preTextInput").value = "";
+    $("#prePriceInput").value = "";
+    state.activeCouponId = null;
+    $$("#couponChips .sample-chip").forEach((c) => c.classList.remove("active"));
+  });
+  $("#btnRunDispute").addEventListener("click", runSingleDispute);
+  $("#btnCompareAll").addEventListener("click", runCompareAllDisputes);
+  $("#btnRefreshAnalytics").addEventListener("click", loadAnalytics);
+
+  // Fetch initial status & demos
+  try {
+    const [statusRes, couponsRes, disputesRes] = await Promise.all([
+      fetch("/api/status").then((r) => r.json()),
+      fetch("/api/demo/coupons").then((r) => r.json()),
+      fetch("/api/demo/disputes").then((r) => r.json()),
+    ]);
+    state.hasApiKey = Boolean(statusRes.has_api_key);
+    $("#apiStatusPill").textContent = state.hasApiKey
+      ? `密钥已就绪 · ${statusRes.rules_count} 条白名单规则`
+      : `离线演示模式 · ${statusRes.rules_count} 条白名单规则`;
+    state.coupons = couponsRes;
+    state.disputes = disputesRes;
+    renderCouponChips();
+    renderDisputeChips();
+  } catch (err) {
+    $("#apiStatusPill").textContent = "服务连接异常";
+  }
+}
+
+function readFileBase64(file, cb) {
+  const reader = new FileReader();
+  reader.onload = () => cb(reader.result);
+  reader.readAsDataURL(file);
+}
+
+function setupUploadZone(zoneSel, inputSel, onData) {
+  const zone = $(zoneSel);
+  const input = $(inputSel);
+  zone.addEventListener("click", () => input.click());
+  input.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) readFileBase64(f, onData);
+  });
+  zone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    zone.style.borderColor = "#1d4ed8";
+  });
+  zone.addEventListener("dragleave", () => {
+    zone.style.borderColor = "";
+  });
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.style.borderColor = "";
+    const f = e.dataTransfer?.files?.[0];
+    if (f) readFileBase64(f, onData);
+  });
+}
+
+/* ==================== Tab 1: Pre-purchase ==================== */
+function renderCouponChips() {
+  const wrap = $("#couponChips");
+  wrap.innerHTML = state.coupons
+    .map(
+      (c) => `
+    <button class="sample-chip" data-cid="${escapeHtml(c.coupon_id)}">
+      ${escapeHtml(c.coupon_id)} · ${escapeHtml(c.tag_badge)}
+    </button>`
+    )
+    .join("");
+  $$("#couponChips .sample-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const c = state.coupons.find((x) => x.coupon_id === btn.dataset.cid);
+      if (!c) return;
+      state.activeCouponId = c.coupon_id;
+      $$("#couponChips .sample-chip").forEach((x) => x.classList.remove("active"));
+      btn.classList.add("active");
+      $("#preTextInput").value = c.raw_text;
+      $("#prePriceInput").value = c.listed_price;
+      runPrePurchase();
+    });
+  });
+}
+
+async function runPrePurchase() {
+  const raw_text = $("#preTextInput").value.trim();
+  if (!raw_text && !state.preImageBase64) {
+    showToast("请先点击样例、粘贴详情文本或上传团购截图");
+    return;
+  }
+  const btn = $("#btnRunPre");
+  btn.disabled = true;
+  btn.textContent = "正在拆弹核验…";
+
+  try {
+    const activeCoupon = state.coupons.find((x) => x.coupon_id === state.activeCouponId);
+    const res = await fetch("/api/pre-purchase/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        raw_text,
+        image_base64: state.preImageBase64,
+        preferences: getPreferences(),
+        listed_price: parseFloat($("#prePriceInput").value) || null,
+        industry: activeCoupon?.industry || "",
+        use_live_llm: state.useLiveLlm,
+      }),
+    }).then((r) => r.json());
+    state.lastPreResult = res;
+    renderPreResult(res, activeCoupon?.title || "自定义团购商品");
+  } catch (err) {
+    showToast("分析失败，请重试");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "开始拆弹与真实到手价核算";
+  }
+}
+
+function renderPreResult(res, title) {
+  const panel = $("#preResultPanel");
+  const isClean = res.guardrail_audit?.is_clean_merchant;
+  const risksHtml = res.verified_risks?.length
+    ? res.verified_risks
+        .map(
+          (r) => `
+      <div class="risk-item">
+        <div class="risk-item-head">
+          <span class="risk-title">${escapeHtml(r.title)}</span>
+          <span class="badge ${r.severity === "high" ? "badge-red" : "badge-amber"}">原文溯源已通过</span>
+        </div>
+        <div class="muted">${escapeHtml(r.category)} · ${escapeHtml(r.matched_preference || "")}</div>
+        <div class="quote-box">原文依据：“${escapeHtml(r.quote)}”</div>
+      </div>`
+        )
+        .join("")
+    : `<div class="risk-item"><span class="badge badge-green">0 项违规暗坑</span> <span class="muted">经双边防误伤护栏核验，未检出无据臆测或隐形加价。</span></div>`;
+
+  const missingHtml = res.missing_clauses?.length
+    ? res.missing_clauses
+        .map(
+          (m) => `
+      <div class="risk-item">
+        <div class="risk-item-head">
+          <span class="risk-title">${escapeHtml(m.item)}</span>
+          <span class="badge badge-amber">条款未写明 · 不判违规</span>
+        </div>
+        <div class="muted">${escapeHtml(m.reason)}</div>
+        <div class="quote-box">建议核验话术：${escapeHtml(m.suggested_question)}</div>
+      </div>`
+        )
+        .join("")
+    : "";
+
+  const scriptText = (res.hitl_verification_script || []).map((q, i) => `${i + 1}. ${q}`).join("\n");
+
+  panel.innerHTML = `
+    <div class="verdict-banner ${escapeHtml(res.verdict_level)}">
+      <div class="verdict-title">${escapeHtml(res.verdict)}</div>
+      <div class="verdict-summary">${escapeHtml(res.summary)}</div>
+    </div>
+
+    <div class="price-box">
+      <div class="price-numbers">
+        <div class="price-item">
+          <small>券面标价</small>
+          <strong>¥${res.listed_price}</strong>
+        </div>
+        <div class="price-item ${res.real_price_high > res.listed_price ? "highlight" : "clean-price"}">
+          <small>结合偏好预计实付</small>
+          <strong>${res.real_price_min === res.real_price_high ? `¥${res.real_price_min}` : `¥${res.real_price_min} – ¥${res.real_price_high}`}</strong>
+        </div>
+        <div class="price-item">
+          <small>识别行业 / 耗时</small>
+          <span class="badge badge-gray">${escapeHtml(res.industry)} · ${res.elapsed_sec}s</span>
+        </div>
+      </div>
+      <div class="breakdown-list">
+        ${(res.price_breakdown || [])
+          .map(
+            (b) => `
+          <div class="breakdown-row">
+            <span>${escapeHtml(b.label)}</span>
+            <strong>${b.type === "base" ? `¥${b.amount}` : `+ ¥${b.amount}`}</strong>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>
+
+    <div class="section-sub">
+      <span>明确履约风险清单（逐字溯源校验）</span>
+      <span class="badge ${isClean ? "badge-green" : "badge-blue"}">溯源通过率 ${Math.round((res.guardrail_audit?.citation_pass_rate ?? 1) * 100)}%</span>
+    </div>
+    ${risksHtml}
+
+    ${missingHtml ? `<div class="section-sub"><span>条款缺失 · 仅建议核验（保护正常商家）</span></div>${missingHtml}` : ""}
+
+    ${
+      scriptText
+        ? `<div class="hitl-box">
+            <div class="risk-item-head">
+              <strong>HITL 到店前核验行动卡（经您确认后执行）</strong>
+              <span class="badge badge-blue">Human-in-the-loop</span>
+            </div>
+            <div class="copy-pre">${escapeHtml(scriptText)}</div>
+            <div class="action-row">
+              <button class="btn-primary" id="btnCopyScript">确认并复制核验话术</button>
+              <button class="btn-secondary" id="btnSaveWallet">确认加入待核销券包</button>
+            </div>
+          </div>`
+        : `<div class="action-row" style="margin-top:12px;">
+            <button class="btn-secondary" id="btnSaveWallet">确认加入待核销券包</button>
+          </div>`
+    }
+
+    <details class="trace-panel">
+      <summary>展开双边生态护栏与执行轨迹（${res.trace?.length || 0} 步 · ${escapeHtml(res.mode_used)}）</summary>
+      <div class="trace-list">
+        <div class="trace-step"><strong>双边保护：</strong>${escapeHtml(res.guardrail_audit?.bilateral_protection)}</div>
+        ${(res.trace || [])
+          .map(
+            (t) => `<div class="trace-step">Step ${t.step} · <b>${escapeHtml(t.tool)}</b> (${t.elapsed_sec}s)：${escapeHtml(t.summary)}</div>`
+          )
+          .join("")}
+      </div>
+    </details>
+
+    ${renderFeedbackStrip("pre_purchase")}
+  `;
+
+  $("#btnCopyScript")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText(scriptText);
+    showToast("核验话术已复制，可直接发给商家或电话确认");
+  });
+  $("#btnSaveWallet")?.addEventListener("click", () => {
+    const arr = loadWallet();
+    arr.unshift({
+      title,
+      listed_price: res.listed_price,
+      real_price_min: res.real_price_min,
+      real_price_high: res.real_price_high,
+      verdict: res.verdict,
+      questions: res.hitl_verification_script || [],
+      saved_at: new Date().toLocaleString("zh-CN"),
+    });
+    localStorage.setItem("cs_wallet", JSON.stringify(arr.slice(0, 12)));
+    renderWallet();
+    showToast("已确认加入待核销券包");
+  });
+  bindFeedbackForm(panel, "pre_purchase");
+}
+
+/* ==================== Tab 2: Post-purchase Dispute ==================== */
+function renderDisputeChips() {
+  const wrap = $("#disputeChips");
+  wrap.innerHTML = state.disputes
+    .map(
+      (d) => `
+    <button class="sample-chip" data-did="${escapeHtml(d.case_id)}">
+      ${escapeHtml(d.case_id)} · ${escapeHtml(d.badge)}
+    </button>`
+    )
+    .join("");
+  $$("#disputeChips .sample-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const d = state.disputes.find((x) => x.case_id === btn.dataset.did);
+      if (!d) return;
+      state.activeDisputeId = d.case_id;
+      $$("#disputeChips .sample-chip").forEach((x) => x.classList.remove("active"));
+      btn.classList.add("active");
+      $("#disputeTextInput").value = d.text;
+      runSingleDispute();
+    });
+  });
+}
+
+async function fetchDispute(arch) {
+  const text = $("#disputeTextInput").value.trim();
+  return fetch("/api/dispute/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text,
+      arch,
+      image_base64: state.disputeImageBase64,
+      use_live_llm: state.useLiveLlm,
+      case_id: state.activeDisputeId,
+    }),
+  }).then((r) => r.json());
+}
+
+async function runSingleDispute() {
+  if (!$("#disputeTextInput").value.trim()) {
+    showToast("请先选择真实投诉案例或输入纠纷描述");
+    return;
+  }
+  $("#disputeCompareResult").classList.add("hidden");
+  const box = $("#disputeSingleResult");
+  box.innerHTML = `<div class="card"><div class="muted">正在运行 Arch ${state.activeArch} 路由分析…</div></div>`;
+  const res = await fetchDispute(state.activeArch);
+  box.innerHTML = renderDisputeCard(res, false);
+  bindDisputeCardActions(box, res);
+}
+
+async function runCompareAllDisputes() {
+  if (!$("#disputeTextInput").value.trim()) {
+    showToast("请先选择一个真实案例再对比 Arch A / B / C");
+    return;
+  }
+  $("#disputeSingleResult").innerHTML = "";
+  const grid = $("#disputeCompareResult");
+  grid.classList.remove("hidden");
+  grid.innerHTML = `<div class="card" style="grid-column:1/-1;"><div class="muted">正在并行运行 Arch A / Arch B / Arch C 同屏对比…</div></div>`;
+
+  const [resA, resB, resC] = await Promise.all([
+    fetchDispute("A"),
+    fetchDispute("B"),
+    fetchDispute("C"),
+  ]);
+
+  grid.innerHTML = [resA, resB, resC]
+    .map(
+      (res) => `
+    <div class="compare-col ${res.guardrail_audit?.missed_high_risk ? "warn-col" : ""}">
+      ${renderDisputeCard(res, true)}
+    </div>`
+    )
+    .join("");
+}
+
+function renderDisputeCard(res, compact) {
+  const audit = res.guardrail_audit || {};
+  const rulesHtml = (res.matched_rules || [])
+    .map(
+      (r) => `
+    <div class="risk-item">
+      <div class="risk-item-head">
+        <span class="badge badge-blue">${escapeHtml(r.rule_id)}</span>
+        <span class="muted">${escapeHtml(r.source)}</span>
+      </div>
+      <div style="font-size:12.5px;">${escapeHtml(r.summary)}</div>
+    </div>`
+    )
+    .join("");
+
+  const triggersHtml = (res.high_risk_triggers || []).length
+    ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+        ${res.high_risk_triggers
+          .map((t) => `<span class="badge badge-red">红线：${escapeHtml(t.label)}</span>`)
+          .join("")}
+      </div>`
+    : "";
+
+  const missedBanner = audit.missed_high_risk
+    ? `<div class="verdict-banner risk" style="margin-bottom:10px;">
+        <div class="verdict-title">⚠️ 严重事故：漏转高危人工！</div>
+        <div class="verdict-summary">裸 Prompt 未配置安全红线护栏，导致高危投诉被降级处理。</div>
+      </div>`
+    : "";
+
+  const art = res.action_artifact || {};
+  const copyId = `copy_${res.arch}_${Math.random().toString(36).slice(2, 7)}`;
+
+  return `
+    <div class="${compact ? "" : "card"}">
+      <div class="card-header">
+        <div>
+          <span class="badge ${res.arch === "A" ? "badge-gray" : "badge-blue"}">${escapeHtml(res.arch_name)}</span>
+          <div class="muted" style="margin-top:4px;">分类：${escapeHtml(res.classification?.stage)} · ${escapeHtml(res.classification?.l1)} / ${escapeHtml(res.classification?.l2)}</div>
+        </div>
+        <div class="muted" style="font-variant-numeric:tabular-nums;">
+          耗时 ${res.elapsed_sec}s · Token ${res.usage?.total_tokens ?? 0}
+        </div>
+      </div>
+
+      ${missedBanner}
+
+      <div class="verdict-banner ${escapeHtml(res.route)}">
+        <div class="verdict-title">${escapeHtml(res.route_label)}（${escapeHtml(res.route)}）</div>
+        <div class="verdict-summary">${escapeHtml(res.reason)}</div>
+        ${triggersHtml}
+      </div>
+
+      <div class="hitl-box">
+        <div class="risk-item-head">
+          <strong>${escapeHtml(art.title || "处理方案")}</strong>
+          <span class="badge badge-gray">${escapeHtml(art.priority || "")}</span>
+        </div>
+        ${
+          art.suggested_agent_opening
+            ? `<div class="quote-box"><strong>建议人工首响话术：</strong>${escapeHtml(art.suggested_agent_opening)}</div>`
+            : ""
+        }
+        ${
+          art.evidence_checklist
+            ? `<ul style="margin:8px 0;padding-left:18px;font-size:12.5px;">${art.evidence_checklist.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>`
+            : ""
+        }
+        <div class="copy-pre" id="${copyId}">${escapeHtml(art.copyable_text || "")}</div>
+        ${
+          compact
+            ? ""
+            : `<button class="btn-primary" data-copy-target="${copyId}">一键复制结构化申诉 / 工单内容</button>`
+        }
+      </div>
+
+      ${
+        !compact && rulesHtml
+          ? `<div class="section-sub"><span>匹配公开规则白名单（100% 非编造）</span><span class="badge badge-green">白名单通过</span></div>${rulesHtml}`
+          : ""
+      }
+
+      <details class="trace-panel" ${compact ? "" : "open"}>
+        <summary>护栏核验与工具调用轨迹（${res.trace?.length || 0} 步）</summary>
+        <div class="trace-list">
+          <div class="trace-step">
+            <b>护栏状态：</b>${audit.guardrail_enabled ? "已开启" : "未开启（Baseline）"} ｜
+            <b>规则白名单：</b>${audit.rule_whitelist_pass ? "通过" : "未通过"} ｜
+            <b>高危漏判：</b>${audit.missed_high_risk ? "是（致命）" : "0 漏判"}
+            ${audit.blocked_hallucinations?.length ? `｜ <b>拦截/异常条款：</b>${escapeHtml(audit.blocked_hallucinations.join("、"))}` : ""}
+          </div>
+          ${(res.trace || [])
+            .map(
+              (t) => `<div class="trace-step">Step ${t.step} · <b>${escapeHtml(t.tool)}</b> (${t.elapsed_sec}s)：${escapeHtml(t.summary)}</div>`
+            )
+            .join("")}
+        </div>
+      </details>
+
+      ${compact ? "" : renderFeedbackStrip("post_dispute")}
+    </div>
+  `;
+}
+
+function bindDisputeCardActions(container, res) {
+  container.querySelectorAll("[data-copy-target]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const txt = document.getElementById(btn.dataset.copyTarget)?.textContent || "";
+      navigator.clipboard?.writeText(txt);
+      showToast("已复制到剪贴板");
+    });
+  });
+  bindFeedbackForm(container, "post_dispute");
+}
+
+/* ==================== Feedback Strip (S9 User Validation) ==================== */
+function renderFeedbackStrip(scene) {
+  return `
+    <div class="feedback-strip">
+      <div class="muted"><strong>内测验证收集（S9）：</strong>这条结果对真实消费/维权有帮助吗？</div>
+      <div class="feedback-controls">
+        <label><input type="checkbox" class="fb-caught" checked /> 发现了原本忽略的暗坑/条款</label>
+        <label><input type="checkbox" class="fb-changed" /> 改变了我的购买/维权动作</label>
+        <select class="fb-rating">
+          <option value="5" selected>5 分 · 非常实用</option>
+          <option value="4">4 分 · 有帮助</option>
+          <option value="3">3 分 · 一般</option>
+          <option value="2">2 分 · 不够准</option>
+          <option value="1">1 分 · 有误导</option>
+        </select>
+        <input type="text" class="fb-comment" placeholder="一句话反馈或 Badcase 吐槽（可选）" />
+        <button type="button" class="btn-secondary fb-submit">提交反馈</button>
+      </div>
+    </div>
+  `;
+}
+
+function bindFeedbackForm(container, scene) {
+  const btn = container.querySelector(".fb-submit");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    const payload = {
+      scene,
+      caught_hidden_risk: container.querySelector(".fb-caught").checked,
+      changed_decision: container.querySelector(".fb-changed").checked,
+      rating: parseInt(container.querySelector(".fb-rating").value, 10),
+      comment: container.querySelector(".fb-comment").value.trim(),
+    };
+    await fetch("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    btn.disabled = true;
+    btn.textContent = "已记录 ✓";
+    showToast("感谢反馈，已写入真实用户验证日志（可在 Tab 03 导出 CSV）");
+  });
+}
+
+/* ==================== Tab 3: Analytics & Eval ==================== */
+async function loadAnalytics() {
+  const data = await fetch("/api/analytics/overview").then((r) => r.json());
+  const routeDist = data.route_distribution || {};
+  const fb = data.user_feedback || {};
+
+  $("#analyticsKpis").innerHTML = `
+    <div class="kpi-card">
+      <div class="kpi-label">真实脱敏评测集样本</div>
+      <div class="kpi-val">${data.eval_dataset_size} 条</div>
+      <div class="muted">高危转人工 ${routeDist.ESCALATE_HUMAN || 0} · HITL ${routeDist.HITL_CONFIRM || 0} · 自助 ${routeDist.AI_SELF_SOLVE || 0}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">商品页标准化缺口</div>
+      <div class="kpi-val">${data.product_standardization_gaps.length} 类</div>
+      <div class="muted">覆盖丽人 / 酒旅 / 餐饮 / 休娱高频暗坑</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">真实内测用户反馈</div>
+      <div class="kpi-val">${fb.total || 0} 份</div>
+      <div class="muted">${fb.avg_rating ? `均分 ${fb.avg_rating} / 5.0` : "等待内测收集"}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">暗坑发现有效率（真用户）</div>
+      <div class="kpi-val">${fb.caught_rate != null ? `${Math.round(fb.caught_rate * 100)}%` : "—"}</div>
+      <div class="muted">${fb.changed_decision_rate != null ? `决策改变率 ${Math.round(fb.changed_decision_rate * 100)}%` : "内测回收后自动计算"}</div>
+    </div>
+  `;
+
+  // Eval table
+  const report = data.eval_report;
+  if (!report) {
+    $("#evalMetaLine").textContent = "尚未运行评测脚本，请在终端执行 python3 -m eval.run_eval --mode offline_guardrail 或 --run。";
+    $("#evalTableWrap").innerHTML = `<div class="muted">暂无评测记录</div>`;
+  } else {
+    $("#evalMetaLine").textContent = `最近评测：${report.generated_at} ｜ 样本量 ${report.sample_size} 条（人工核对 ${report.human_verified_count} 条）｜ 模式：${report.mode === "live" ? "实时大模型评测" : "离线确定性护栏基线（0 Token）"}`;
+    const rows = Object.values(report.architectures || {});
+    $("#evalTableWrap").innerHTML = `
+      <table class="eval-table">
+        <thead>
+          <tr>
+            <th>架构版本</th>
+            <th>三档路由准确率</th>
+            <th>高危转人工召回率（底线 100%）</th>
+            <th>无效转人工率（≤15%）</th>
+            <th>规则白名单率（100%）</th>
+            <th>平均 Token</th>
+            <th>折算千次成本</th>
+            <th>P95 延迟</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows
+            .map(
+              (r) => `
+            <tr>
+              <td><b>Arch ${escapeHtml(r.arch)}</b></td>
+              <td>${(r.route_accuracy * 100).toFixed(1)}%</td>
+              <td><span class="badge ${r.high_risk_missed === 0 ? "badge-green" : "badge-red"}">${(r.high_risk_recall * 100).toFixed(1)}%（漏判 ${r.high_risk_missed}）</span></td>
+              <td>${(r.false_escalation_rate * 100).toFixed(1)}%</td>
+              <td>${(r.rule_whitelist_rate * 100).toFixed(1)}%</td>
+              <td>${r.avg_tokens}</td>
+              <td>¥${r.est_cost_cny_per_1k_calls}</td>
+              <td>${r.p95_latency_sec}s</td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  // Eval Set 2 (Pre-purchase Bilateral Anti-Slander)
+  const preReport = data.eval_pre_report;
+  if (!preReport) {
+    $("#evalPreMetaLine").textContent = "Eval Set 2 评测运行中或尚未生成，请稍候点击刷新。";
+    $("#evalPreTableWrap").innerHTML = `<div class="muted">暂无售前评测记录</div>`;
+  } else {
+    $("#evalPreMetaLine").textContent = `最近评测：${preReport.generated_at} ｜ 源素材 ${preReport.total_source_screenshots} 张真实截图 → 归组 ${preReport.total_grouped_coupons} 个完整商品 → 平衡金标准 ${preReport.eval_size} 份（12 暗坑/强限制 + 8 良心透明券）`;
+    const preRows = Object.values(preReport.architectures || {});
+    $("#evalPreTableWrap").innerHTML = `
+      <table class="eval-table">
+        <thead>
+          <tr>
+            <th>方案版本</th>
+            <th>真暗坑召回率（≥85%）</th>
+            <th>良心商家误伤率（越低越好，≤5%为佳）</th>
+            <th>原文逐字溯源率</th>
+            <th>平均 Token</th>
+            <th>P95 延迟</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${preRows
+            .map(
+              (r) => `
+            <tr>
+              <td><b>${escapeHtml(
+                r.arch === "Pre-A"
+                  ? "Pre-A · 单步裸 Prompt（无防误伤）"
+                  : r.arch === "Pre-B"
+                  ? "Pre-B · v1 纯大模型防误伤（偏保守）"
+                  : "Pre-C · v2 混合精准护栏（帕累托最优）"
+              )}</b></td>
+              <td><span class="badge ${r.trap_recall >= 0.85 ? "badge-green" : "badge-amber"}">${(r.trap_recall * 100).toFixed(1)}%</span></td>
+              <td><span class="badge ${r.clean_merchant_fp_rate <= 0.125 ? "badge-green" : "badge-red"}">${(r.clean_merchant_fp_rate * 100).toFixed(1)}%（误伤 ${r.clean_merchant_fp_count}/${r.clean_total}）</span></td>
+              <td>${(r.citation_pass_rate * 100).toFixed(1)}%</td>
+              <td>${r.avg_tokens}</td>
+              <td>${r.p95_latency_sec}s</td>
+            </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  // Hold-out 留出盲测
+  const ho = data.eval_holdout_report;
+  if (!ho) {
+    $("#evalHoldoutWrap").innerHTML = `<div class="muted">留出盲测运行中…</div>`;
+  } else {
+    $("#evalHoldoutMetaLine").textContent = `${ho.dataset}（${ho.generated_at}）`;
+    const hoRows = Object.values(ho.architectures || {});
+    $("#evalHoldoutWrap").innerHTML = `
+      <table class="eval-table">
+        <thead><tr><th>方案</th><th>真暗坑召回</th><th>良心商家误伤率</th><th>原文溯源</th></tr></thead>
+        <tbody>
+          ${hoRows
+            .map(
+              (r) => `<tr>
+                <td><b>${escapeHtml(r.arch)}</b></td>
+                <td>${(r.trap_recall * 100).toFixed(1)}%</td>
+                <td><span class="badge ${r.clean_merchant_fp_rate <= 0.1 ? "badge-green" : "badge-red"}">${(r.clean_merchant_fp_rate * 100).toFixed(1)}%（${r.clean_merchant_fp_count}/${r.clean_total}）</span></td>
+                <td>${(r.citation_pass_rate * 100).toFixed(1)}%</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  // VLM vs 本地 OCR 权衡实测
+  const vlm = data.eval_vlm_report;
+  if (!vlm) {
+    $("#evalVlmWrap").innerHTML = `<div class="muted">多模态视觉权衡实验运行中…</div>`;
+  } else {
+    $("#evalVlmMetaLine").textContent = `实测模型：${vlm.vlm_model} ｜ 样本：${vlm.sample_count} 张真实 PNG 截图`;
+    $("#evalVlmWrap").innerHTML = `
+      <table class="eval-table" style="margin-bottom:10px;">
+        <thead><tr><th>解析路线</th><th>关键条款命中率</th><th>单图均耗时</th><th>视觉 Token</th></tr></thead>
+        <tbody>
+          <tr><td><b>端侧 Apple Vision OCR</b></td><td>${(vlm.local_ocr_clause_recall * 100).toFixed(1)}%</td><td>${vlm.local_ocr_avg_latency_sec}s</td><td>0（零成本）</td></tr>
+          <tr><td><b>云端多模态 ${escapeHtml(vlm.vlm_model)}</b></td><td>${(vlm.cloud_vlm_clause_recall * 100).toFixed(1)}%</td><td>${vlm.cloud_vlm_avg_latency_sec}s</td><td>${vlm.cloud_vlm_avg_tokens}</td></tr>
+        </tbody>
+      </table>
+      <div class="quote-box"><strong>架构选型结论：</strong>${escapeHtml(vlm.engineering_conclusion)}</div>
+    `;
+  }
+
+  // Product gaps
+  $("#productGapsList").innerHTML = (data.product_standardization_gaps || [])
+    .map(
+      (g) => `
+    <div class="gap-item">
+      <div class="risk-item-head">
+        <strong>${escapeHtml(g.industry)}</strong>
+        <span class="badge badge-blue">产品改造建议</span>
+      </div>
+      <div style="font-size:13px;margin:4px 0;">${escapeHtml(g.missing_field)}</div>
+      <div class="muted">证据：${escapeHtml(g.evidence_source)}</div>
+      <div class="muted">业务预期：${escapeHtml(g.expected_impact)}</div>
+    </div>`
+    )
+    .join("");
+
+  // Feedbacks
+  $("#fbSummaryLine").textContent = fb.total
+    ? `已收集 ${fb.total} 份真实试用记录，均分 ${fb.avg_rating} / 5`
+    : "在 Tab 01 / Tab 02 结果底部提交试用反馈即可实时记录并导出 CSV";
+  $("#feedbackList").innerHTML = (fb.recent || []).length
+    ? fb.recent
+        .map(
+          (item) => `
+      <div class="fb-item">
+        <div class="risk-item-head">
+          <span class="badge badge-gray">${item.scene === "pre_purchase" ? "售前拆弹" : "售后路由"} · ${item.rating} 分</span>
+          <span class="muted">${escapeHtml(item.time)}</span>
+        </div>
+        <div style="font-size:13px;">${escapeHtml(item.comment || "（无文字补充）")}</div>
+        <div class="muted">发现隐藏暗坑：${item.caught_hidden_risk ? "是" : "否"} ｜ 改变决策：${item.changed_decision ? "是" : "否"}</div>
+      </div>`
+        )
+        .join("")
+    : `<div class="muted">暂无内测反馈记录。</div>`;
+}
+
+document.addEventListener("DOMContentLoaded", initApp);

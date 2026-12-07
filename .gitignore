@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+# 本地模型运行缓存、日志与含本机路径的原始 OCR 中间文件（绝不上传）
+ai_runs/cache/
+ai_runs/call_log.jsonl
+ai_runs/user_feedback.jsonl
+data/real_coupons_ocr.jsonl
+data/real_coupons_catalog.json
+
+# 环境变量与密钥
+.env
+.env.*
+*.key

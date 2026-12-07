@@ -1,0 +1,121 @@
+{
+  "generated_at": "2026-12-07 15:55:15",
+  "dataset": "12 份完全未参与迭代的 Hold-out 留出真实团购（7 暗坑/限制 + 5 良心透明券）",
+  "eval_size": 12,
+  "architectures": {
+    "Pre-A": {
+      "arch": "Pre-A",
+      "total_coupons": 12,
+      "trap_total": 7,
+      "trap_recall": 0.8571,
+      "clean_total": 5,
+      "clean_merchant_fp_rate": 1.0,
+      "clean_merchant_fp_count": 5,
+      "citation_pass_rate": 0.898,
+      "avg_tokens": 1452.4,
+      "p95_latency_sec": 469.259,
+      "badcase_count": 6,
+      "badcases": [
+        {
+          "coupon_id": "RC-45",
+          "title": "河西区纯色美甲人气榜第29名＞",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "纯色美甲需提前预约"
+        },
+        {
+          "coupon_id": "RC-06",
+          "title": "四人烤肉，招牌炒年糕",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "隐藏收费",
+            "限制使用",
+            "有效期限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-30",
+          "title": "助早餐+水果饮料畅享",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "过夜费用",
+            "早餐退费限制",
+            "超时费用"
+          ]
+        },
+        {
+          "coupon_id": "RC-34",
+          "title": "坦养生SP袋珍按摩推拿",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "团购价格与门市价差异大",
+            "会员优惠与团购优惠重叠",
+            "团购券使用限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-43",
+          "title": "精品泥炉2人烤肉套餐",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "不可与其他优惠活动同享",
+            "有效期限制",
+            "营业时间限制"
+          ]
+        },
+        {
+          "coupon_id": "RC-44",
+          "title": "玉透单人费",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "有效期限制",
+            "用餐时长限制",
+            "学生优惠限制"
+          ]
+        }
+      ]
+    },
+    "Pre-C": {
+      "arch": "Pre-C",
+      "total_coupons": 12,
+      "trap_total": 7,
+      "trap_recall": 0.5714,
+      "clean_total": 5,
+      "clean_merchant_fp_rate": 0.2,
+      "clean_merchant_fp_count": 1,
+      "citation_pass_rate": 1.0,
+      "avg_tokens": 1399.9,
+      "p95_latency_sec": 17.856,
+      "badcase_count": 4,
+      "badcases": [
+        {
+          "coupon_id": "RC-25",
+          "title": "【暖冬小聚】暖冬小聚2人餐",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "暖冬小聚2人餐含除外日期/特定时段不可用"
+        },
+        {
+          "coupon_id": "RC-37",
+          "title": "缓缓•上新| 招牌双人餐",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "招牌双人餐含除外日期不可用"
+        },
+        {
+          "coupon_id": "RC-38",
+          "title": "菌山直采7珍菌2人餐",
+          "type": "漏报真实暗坑(FN)",
+          "gold_note": "菌山直采2人餐含除外日期不可用"
+        },
+        {
+          "coupon_id": "RC-30",
+          "title": "助早餐+水果饮料畅享",
+          "type": "误伤良心商家(FP)",
+          "pred_risks": [
+            "过夜费",
+            "门票超时费用",
+            "儿童门票费用"
+          ]
+        }
+      ]
+    }
+  }
+}
