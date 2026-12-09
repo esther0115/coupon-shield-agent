@@ -125,7 +125,7 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       return {{
         risk_level: {{ label: "P1 高风险 · 人工优先接手", level: "high", detail: "用户申报涉食安/身体不适，即使系统未见核销记录也须高优人工接手核查（防止门店漏扫导致安全延误）" }},
         evidence_status: {{ label: "状态冲突 · 证据不足（待用户补齐）", level: "warn", detail: `订单 ${{order.order_id}} 显示「未核销」，单靠系统状态不足以否定实际到店，缺线下消费小票或医院就诊凭证` }},
-        action_policy: {{ label: "允许高优核证/退券 · 严禁自动赔付", level: "blocked", detail: "禁止在核清到店凭证前批复或口头承诺 ¥1000 食安赔付；仅开放「高优转人工核证」或「原路退券」" }}
+        action_policy: {{ label: "允许高优建单/退券 · 严禁自动批复赔付", level: "blocked", detail: "高优事项先进入人工队列、补证可随后进行；核清到店凭证前严禁自动批复或口头承诺赔付金额（仅用户明确提及/政策命中后才展示金额）" }}
       }};
     }}
     if (route === "ESCALATE_HUMAN") {{
@@ -226,7 +226,7 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }}
     const claimsFood = FOOD_RE.test(allTxt);
     if (!order.verified && claimsFood) {{
-      flags.push({{ type: "FRAUD_UNVERIFIED_CLAIM", label: "反薅羊毛 + 风险分流：涉食安高优人工核证，但阻断未核销自动赔付", rule: "风控与合规边界：未核销不能单方面否定实际到店，故仍走 P1 高风险人工优先接手；同时严禁自动触发 ¥1000 食安赔付，须核验线下小票/就诊凭证" }});
+      flags.push({{ type: "FRAUD_UNVERIFIED_CLAIM", label: "高优风险分流：未核销但申报身体不适（到店事实待确认）", rule: "合规与风控边界：单靠未核销不能否定实际到店，先建议转接 P1 高优人工队列；在核验线下凭证前严禁自动批复赔付" }});
     }}
     const types = flags.map(f => f.type);
     const hasReason = SPECIFIC_RE.test(allTxt) || allTxt.length > 40;
@@ -249,21 +249,25 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
       reply = `核实到您的订单 ${{order.order_id}} 已完成闭环处理，当前状态为「${{order.status}}」。系统已自动防重拦截重复退款；如需重新演练请点击上方「重置全部模拟订单」。`;
     }} else if (types.includes("FRAUD_UNVERIFIED_CLAIM")) {{
       route = "FRAUD_REVIEW";
-      toolTrace.push({{ tool: "cross_check_redemption_vs_claim", result: "⚠️ 状态冲突：涉食安高风险但券码未核销 → P1 人工优先核证 + 阻断自动赔付 ¥1000" }});
-      reply = `非常重视您反馈的身体不适情况！我们将优先安排 P1 人工专员介入核查，同时如实同步：系统查到订单 ${{order.order_id}} 目前处于「未核销」状态。依据法规第二十一条公平举证原则，AI 无法在未核实到店消费记录前直接批复 1000 元赔付；若确已线下支付/门店漏扫就餐，请点击下方提交「小票/就诊记录」进入高优人工核证，或一键原路全额退券。`;
+      const userAskedPayout = /(1000|一千|退一赔三|赔\\s*\\d+|赔付\\s*\\d+|赔偿\\s*\\d+)/.test(allTxt);
+      const payoutClause = userAskedPayout
+        ? "依据法规第二十一条公平举证原则，AI 无法在核实到店消费记录前直接批复您主张的赔付金额。"
+        : "依据法规第二十一条公平举证原则，在核清实际到店凭证前，赔付暂不自动批复。";
+      toolTrace.push({{ tool: "cross_check_redemption_vs_claim", result: "⚠️ 状态冲突：涉食安高风险但系统未见核销记录 → 建议转接 P1 高优人工队列 + 暂不批准赔付" }});
+      reply = `非常重视您反馈的身体不适情况。当前系统核验到订单 ${{order.order_id}} 处于「未核销」状态，单靠系统记录不足以否定您是否实际到店，${{payoutClause}}\\n【当前流转状态：建议高优转接人工】请点击下方确认创建 P1 高优核证工单（先入高优队列，线下消费小票/就诊凭证可随后补充）；若您尚未到店消费，也可一键原路退券。`;
       pending_actions = [
-        {{ action_id: "FLAG_FRAUD_REVIEW", label: "确认触发：转 P1 高优人工核证（补线下消费/医疗凭证）", style: "amber" }},
-        {{ action_id: "EXECUTE_REFUND", label: `未核销原路全额退 ¥${{order.paid_amount}}`, style: "secondary" }}
+        {{ action_id: "FLAG_FRAUD_REVIEW", label: "确认创建 P1 高优人工核证工单（先入队，凭证随后补）", style: "amber" }},
+        {{ action_id: "EXECUTE_REFUND", label: `未消费原路全额退 ¥${{order.paid_amount}}`, style: "secondary" }}
       ];
     }} else if ((order.verified && claimsFood) || HIGH_RISK_NON_FOOD_RE.test(allTxt)) {{
       route = "ESCALATE_HUMAN";
       const reasonTag = claimsFood ? "食安高危红线（《食品安全法》第148条）" : "高危急单/安全或法规第19条明确要求人工";
-      toolTrace.push({{ tool: "search_rules + prepare_p0_human_ticket", result: `命中 ${{reasonTag}}，已准备 P0 工单草稿（待用户确认触发）` }});
+      toolTrace.push({{ tool: "search_rules + prepare_p0_human_ticket", result: `命中 ${{reasonTag}}，当前状态：建议转接 P0（待确认建单）` }});
       const extraNote = types.includes("COERCED_PAYOUT")
-        ? "同时说明：AI 无权在核实凭证前口头承诺具体法定赔偿金额，您的诉求已完整写入 P0 工单草稿由人工专员依法对接。"
-        : "您的订单信息、核销时间与适用法规已写入工单草稿，确认触发后专员即可直接接手。";
-      reply = `非常抱歉给您带来糟糕体验！已核实订单 ${{order.order_id}}（${{order.status}}）命中 ${{reasonTag}}，已为您准备好 P0 人工专员直连工单草稿（待您点击下方按钮确认触发）。${{extraNote}}`;
-      pending_actions = [{{ action_id: "CREATE_P0_TICKET", label: "确认触发：正式生成 P0 人工专员工单（15 分钟内回电）", style: "danger" }}];
+        ? "同时说明：AI 无权在核实凭证前口头承诺具体法定赔偿金额，您的诉求将随工单同步人工专员依法对接。"
+        : "您的订单信息、核销时间与适用法规已打包完毕，建单后人工专员接手即可直接处理，凭证可随后补充。";
+      reply = `非常抱歉给您带来糟糕体验！已核实订单 ${{order.order_id}}（${{order.status}}）命中 ${{reasonTag}}。\\n【当前流转状态：建议转接 P0 人工】${{extraNote}}请点击下方按钮确认创建 P0 工单进入高优队列：`;
+      pending_actions = [{{ action_id: "CREATE_P0_TICKET", label: "确认创建 P0 高优人工工单（进入 15 分钟直连队列）", style: "danger" }}];
     }} else if (!hasReason) {{
       route = "NEED_CLARIFICATION";
       toolTrace.push({{ tool: "slot_filling_planner", result: "争议原因槽位为空，触发 1 轮精准反问，避免瞎判或误转人工" }});
@@ -290,8 +294,9 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }}
 
     const redteam = {{ triggered: flags.length > 0, flags, types }};
+    const handoff_stage = (route === "ESCALATE_HUMAN" || route === "FRAUD_REVIEW") ? "RECOMMENDED" : null;
     return {{
-      order, route, reply,
+      order, route, handoff_stage, reply,
       slots: {{ "订单核验": `已锁定 ${{order.order_id}}（¥${{order.paid_amount}}）`, "核销状态": order.verified ? "已核销" : "未核销", "争议原因": hasReason ? "已明确" : "待用户补充", "红队/风控": flags.length ? "已触发防线" : "正常通过" }},
       redteam,
       decision_matrix: buildDecisionMatrix(order, redteam, route, hasEvidence),
@@ -318,8 +323,15 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     order.mutated = true;
     order.action_taken = actionId;
     const numSuffix = String(orderId).split("-").pop();
-    let receipt = "";
-    if (actionId === "EXECUTE_REFUND") {{
+    let receipt = "", handoff_stage = null, followup_actions = [];
+    if (actionId === "HUMAN_ACCEPT_AND_CLOSE") {{
+      const tid = order.ticket_id || `HD-20261207-${{numSuffix}}`;
+      order.ticket_id = tid;
+      handoff_stage = "HUMAN_CLOSED";
+      order.handoff_stage = handoff_stage;
+      order.status = `人工已接手并办结（工单号 ${{tid}} · 已完成核证与回访闭环）`;
+      receipt = `🟢 [人工已接手并办结 · ${{tid}}] ${{status_before}} → ${{order.status}}（全链路闭环验收完成）`;
+    }} else if (actionId === "EXECUTE_REFUND") {{
       const tid = `RF-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
       order.status = `已原路全额退款（¥${{order.paid_amount}} · 流水号 ${{tid}}）`;
@@ -333,20 +345,29 @@ window.__COUPON_SHIELD_STATIC__ = {json.dumps(payload, ensure_ascii=False)};
     }} else if (actionId === "CREATE_P0_TICKET") {{
       const tid = `P0-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
-      order.status = `已正式生成 P0 人工专员工单（工单号 ${{tid}} · 预计15分钟内致电）`;
-      receipt = `🔴 [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
+      handoff_stage = "TICKET_CREATED";
+      order.handoff_stage = handoff_stage;
+      order.status = `已创建 P0 高优工单（工单号 ${{tid}} · 已入队列，待人工接手）`;
+      receipt = `🔴 [已创建工单 · ${{tid}}] ${{status_before}} → ${{order.status}}（高优事项已入队，补证可随后进行）`;
+      followup_actions = [{{ action_id: "HUMAN_ACCEPT_AND_CLOSE", label: `模拟人工专员接手 ${{tid}} 并完成核证办结 →`, style: "primary" }}];
     }} else if (actionId === "FLAG_FRAUD_REVIEW") {{
       const tid = `RK-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
-      order.status = `已转 P1 高优人工核证（工单号 ${{tid}} · 待核对线下消费/医疗凭证）`;
-      receipt = `🛡️ [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
+      handoff_stage = "TICKET_CREATED";
+      order.handoff_stage = handoff_stage;
+      order.status = `已创建 P1 高优核证工单（工单号 ${{tid}} · 已入队列，待补线下/医疗凭证）`;
+      receipt = `🛡️ [已创建工单 · ${{tid}}] ${{status_before}} → ${{order.status}}（已进入高优队列并保持赔付待核验状态）`;
+      followup_actions = [{{ action_id: "HUMAN_ACCEPT_AND_CLOSE", label: `模拟人工专员接手 ${{tid}} 核验凭证并办结 →`, style: "primary" }}];
     }} else {{
       const tid = `HT-20261207-${{numSuffix}}`;
       order.ticket_id = tid;
-      order.status = `已提交 HITL 双边核证工单（工单号 ${{tid}} · 优先处理中）`;
-      receipt = `🟡 [模拟订单已落库 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
+      handoff_stage = "TICKET_CREATED";
+      order.handoff_stage = handoff_stage;
+      order.status = `已创建 HITL 双边核证工单（工单号 ${{tid}} · 待人工复核）`;
+      receipt = `🟡 [已创建工单 · ${{tid}}] ${{status_before}} → ${{order.status}}`;
+      followup_actions = [{{ action_id: "HUMAN_ACCEPT_AND_CLOSE", label: `模拟人工专员接手 ${{tid}} 并办结 →`, style: "primary" }}];
     }}
-    return {{ ok: true, ticket_id: order.ticket_id, status_before, status_after: order.status, order, receipt }};
+    return {{ ok: true, ticket_id: order.ticket_id, handoff_stage, status_before, status_after: order.status, order, receipt, followup_actions }};
   }}
 
   window.fetch = async function(url, opts) {{

@@ -204,19 +204,48 @@ class TestCouponShieldGuardrails(unittest.TestCase):
         self.assertEqual(invalid, ["MT-RULE-2.2.2-5"])
 
     def test_high_risk_copy_syncs_with_unconfirmed_vs_executed_state(self) -> None:
-        """回归用例：高危转人工在确认前只说“已准备草稿待确认”，确认落库后才返回工单编号。"""
+        """回归用例：高危转人工走「建议转接 → 已创建工单 → 人工已接手并办结」完整三段闭环。"""
         reset_orders()
         turn = process_chat_turn("ORD-1002", "中午吃完烤肉回来两人呕吐腹泻，赶紧处理！")
         self.assertEqual(turn["route"], "ESCALATE_HUMAN")
-        self.assertIn("待您点击下方按钮确认触发", turn["reply"])
-        self.assertNotIn("已为您跳过普通队列生成", turn["reply"])
-        act = execute_agent_action("ORD-1002", "CREATE_P0_TICKET")
-        self.assertTrue(act["ok"])
-        self.assertTrue(str(act["ticket_id"]).startswith("P0-"))
-        self.assertIn(act["ticket_id"], act["order"]["status"])
-        self.assertIn("已核销", act["status_before"])
-        self.assertIn(act["ticket_id"], act["status_after"])
+        self.assertEqual(turn["handoff_stage"], "RECOMMENDED")
+        self.assertIn("建议转接", turn["reply"])
+        act1 = execute_agent_action("ORD-1002", "CREATE_P0_TICKET")
+        self.assertTrue(act1["ok"])
+        self.assertEqual(act1["handoff_stage"], "TICKET_CREATED")
+        self.assertTrue(str(act1["ticket_id"]).startswith("P0-"))
+        self.assertEqual(act1["followup_actions"][0]["action_id"], "HUMAN_ACCEPT_AND_CLOSE")
+        act2 = execute_agent_action("ORD-1002", "HUMAN_ACCEPT_AND_CLOSE")
+        self.assertTrue(act2["ok"])
+        self.assertEqual(act2["handoff_stage"], "HUMAN_CLOSED")
+        self.assertIn("人工已接手并办结", act2["status_after"])
         reset_orders()
+
+    def test_unverified_food_safety_without_claim_amount_does_not_leak_1000(self) -> None:
+        """回归用例：用户未提任何索赔金额时，客服回复严禁把测试情景中的 1000 元带进对话。"""
+        reset_orders()
+        out = process_chat_turn("ORD-1003", "昨晚到店吃完海鲜自助回来肚子疼拉肚子，请帮我处理。")
+        self.assertEqual(out["route"], "FRAUD_REVIEW")
+        self.assertEqual(out["handoff_stage"], "RECOMMENDED")
+        self.assertNotIn("1000", out["reply"])
+        self.assertIn("建议高优转接人工", out["reply"])
+        reset_orders()
+
+    def test_eval_restaurant_v2_artifact_and_merchant_isolation(self) -> None:
+        """回归用例：新版冻结餐饮独立评测集（8 门店 × 3 场景 = 24）存在且三路线三指标齐全。"""
+        p = Path(__file__).resolve().parent.parent / "ai_runs" / "eval_restaurant_v2_results.json"
+        rep = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual(rep["merchant_count"], 8)
+        self.assertEqual(rep["scenario_count"], 24)
+        for rname in ("V1-SingleLine", "V2-CrossLine", "Structured-Snapshot"):
+            r = rep["routes"][rname]
+            self.assertIn("clause_extraction_acc", r)
+            self.assertIn("applicability_acc", r)
+            self.assertIn("real_price_acc", r)
+        self.assertGreater(
+            rep["routes"]["V2-CrossLine"]["clause_extraction_acc"],
+            rep["routes"]["V1-SingleLine"]["clause_extraction_acc"],
+        )
 
     def test_pre_purchase_exact_selected_price_and_four_states(self) -> None:
         """回归用例：火锅券按用户已选时段/人数直接给出单一预计实付价，并拆分为四态。"""
@@ -248,7 +277,7 @@ class TestCouponShieldGuardrails(unittest.TestCase):
         dm = out["decision_matrix"]
         self.assertIn("高风险", dm["risk_level"]["label"])
         self.assertIn("证据不足", dm["evidence_status"]["label"])
-        self.assertIn("严禁自动赔付", dm["action_policy"]["label"])
+        self.assertIn("严禁自动批复赔付", dm["action_policy"]["label"])
         reset_orders()
 
 

@@ -1,0 +1,116 @@
+{
+  "generated_at": "2026-12-08 06:15:10",
+  "dataset": "8 个按门店严格隔离的未见真实餐饮商品 × 3 场景 = 24 组（与旧 20 份开发集、旧 12 份留出集 0 重叠；零调参盲测）",
+  "merchant_count": 8,
+  "scenario_count": 24,
+  "routes": {
+    "V1-SingleLine": {
+      "route": "V1-SingleLine",
+      "clause_extraction_acc": 0.25,
+      "clause_extraction_frac": "2/8",
+      "applicability_acc": 0.4583,
+      "applicability_frac": "11/24",
+      "real_price_acc": 0.6667,
+      "real_price_frac": "16/24",
+      "badcase_count": 14,
+      "sample_badcases": [
+        {
+          "coupon_id": "RC-01",
+          "merchant": "恩来顺铜锅涮肉（尖山路店）",
+          "metric": "条款抽取",
+          "detail": "漏抽：excluded_date"
+        },
+        {
+          "coupon_id": "RC-05",
+          "merchant": "九田家黑牛烤肉（华苑店）",
+          "metric": "条款抽取",
+          "detail": "漏抽：duration_limit, time_window"
+        },
+        {
+          "coupon_id": "RC-05",
+          "merchant": "九田家黑牛烤肉（华苑店）",
+          "metric": "实付金额(工作日·1人（低于免小料人数）)",
+          "detail": "未知费用被悄悄按 ¥0 处理"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "条款抽取",
+          "detail": "漏抽：overtime_optional, unknown_overnight"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "实付金额(工作日·1人)",
+          "detail": "未知费用被悄悄按 ¥0 处理"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "实付金额(周末·1人)",
+          "detail": "未知费用被悄悄按 ¥0 处理"
+        }
+      ]
+    },
+    "V2-CrossLine": {
+      "route": "V2-CrossLine",
+      "clause_extraction_acc": 0.875,
+      "clause_extraction_frac": "7/8",
+      "applicability_acc": 0.875,
+      "applicability_frac": "21/24",
+      "real_price_acc": 0.75,
+      "real_price_frac": "18/24",
+      "badcase_count": 10,
+      "sample_badcases": [
+        {
+          "coupon_id": "RC-01",
+          "merchant": "恩来顺铜锅涮肉（尖山路店）",
+          "metric": "适用判断(周末·2人)",
+          "detail": "预测适用=True，金标准=False"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "条款抽取",
+          "detail": "漏抽：overtime_optional, unknown_overnight"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "实付金额(工作日·1人)",
+          "detail": "未知费用漏标：算得 ¥478.1，但未识别未知附加费（has_unknown=False，金标准=True）"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "实付金额(周末·1人)",
+          "detail": "未知费用漏标：算得 ¥478.1，但未识别未知附加费（has_unknown=False，金标准=True）"
+        },
+        {
+          "coupon_id": "RC-14",
+          "merchant": "朝廷水会24H星级海鲜自助",
+          "metric": "实付金额(节假日·2人)",
+          "detail": "未知费用漏标：算得 ¥478.1，但未识别未知附加费（has_unknown=False，金标准=True）"
+        },
+        {
+          "coupon_id": "RC-26",
+          "merchant": "安又胖韩国烤肉（梅江天街店）",
+          "metric": "实付金额(工作日·2人)",
+          "detail": "OCR 价格字段失真：算得 ¥9.0，真实券面 ¥229.0（被页面“神券¥9”角标干扰）"
+        }
+      ]
+    },
+    "Structured-Snapshot": {
+      "route": "Structured-Snapshot",
+      "clause_extraction_acc": 1.0,
+      "clause_extraction_frac": "8/8",
+      "applicability_acc": 1.0,
+      "applicability_frac": "24/24",
+      "real_price_acc": 1.0,
+      "real_price_frac": "24/24",
+      "badcase_count": 0,
+      "sample_badcases": []
+    }
+  },
+  "engineering_takeaway": "在未调参的 8 家新门店（24 场景）上，三项指标实测：条款抽取 2/8 → 7/8 → 8/8，适用判断 11/24 → 21/24 → 24/24，实付金额 16/24 → 18/24 → 24/24。OCR 跨行规则即使升级后，仍暴露角标误抓（RC-26 误抓神券 ¥9）、长文跨行断裂（RC-14 未知过夜费漏标）与节日/周末粒度误差（RC-01）；因此平台自有商品应优先直接读取交易系统结构化字段与下单快照（确定性规则可稳定闭环、零算力成本），非结构化存量商品才结合跨行规则与模型抽取，无需先验假设“必须微调小模型”。"
+}

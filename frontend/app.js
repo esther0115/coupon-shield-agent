@@ -219,7 +219,7 @@ async function initApp() {
       sendLiveChatMessage(msg);
     });
   });
-  ["#roiHumanMin", "#roiMinCost", "#roiDailyVol"].forEach((s) => {
+  ["#roiHumanMin", "#roiSopRate", "#roiDailyVol"].forEach((s) => {
     $(s)?.addEventListener("input", renderRoiCalculator);
   });
 
@@ -690,40 +690,69 @@ async function sendLiveChatMessage(forcedText) {
     });
   });
 
-  box.querySelectorAll("[data-exec-action]").forEach((btn) => {
-    if (btn.dataset.bound) return;
-    btn.dataset.bound = "1";
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      const out = await fetch("/api/chat/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ order_id: state.activeOrderId, action_id: btn.dataset.execAction }),
-      }).then((r) => r.json());
-      if (out.ok && out.order) {
-        state.orders = state.orders.map((o) => (o.order_id === out.order.order_id ? out.order : o));
-        renderOrderPills();
-        box.insertAdjacentHTML(
-          "beforeend",
-          `<div class="chat-bubble bot AI_SELF_SOLVE"><strong>${escapeHtml(out.receipt)}</strong></div>`
-        );
-        box.scrollTop = box.scrollHeight;
-        const updatedSm = (res.state_machine || []).map((st, idx) =>
-          idx === 4 ? { ...st, status: "done", detail: `已落库 · ${out.ticket_id || "执行完成"}` } : st
-        );
-        renderAgentBrain({
-          ...res,
-          route: out.ticket_id ? `EXECUTED (${out.ticket_id})` : "EXECUTED",
-          order: out.order,
-          status_transition: out.status_before ? `${out.status_before} → ${out.status_after}` : "",
-          state_machine: updatedSm,
-          executed_receipt: out.receipt,
-        });
-        showToast(`业务工具已正式落库${out.ticket_id ? `（${out.ticket_id}）` : ""}`);
-      }
+  function bindActionButtons(container, turnRes) {
+    container.querySelectorAll("[data-exec-action]").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        const out = await fetch("/api/chat/execute", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ order_id: state.activeOrderId, action_id: btn.dataset.execAction }),
+        }).then((r) => r.json());
+        if (out.ok && out.order) {
+          state.orders = state.orders.map((o) => (o.order_id === out.order.order_id ? out.order : o));
+          renderOrderPills();
+          const followBtns = (out.followup_actions || [])
+            .map(
+              (a) =>
+                `<button type="button" class="chat-action-btn ${escapeHtml(a.style || "primary")}" data-exec-action="${escapeHtml(a.action_id)}">${escapeHtml(a.label)}</button>`
+            )
+            .join("");
+          box.insertAdjacentHTML(
+            "beforeend",
+            `<div class="chat-bubble bot AI_SELF_SOLVE">
+              <div><strong>${escapeHtml(out.receipt)}</strong></div>
+              ${followBtns ? `<div class="chat-action-wrap">${followBtns}</div>` : ""}
+            </div>`
+          );
+          box.scrollTop = box.scrollHeight;
+          const updatedSm = (turnRes.state_machine || []).map((st, idx) =>
+            idx === 4
+              ? {
+                  ...st,
+                  status: "done",
+                  detail: out.handoff_stage === "HUMAN_CLOSED" ? `人工已接手办结 · ${out.ticket_id}` : `已落库 · ${out.ticket_id || "执行完成"}`,
+                }
+              : st
+          );
+          renderAgentBrain({
+            ...turnRes,
+            route:
+              out.handoff_stage === "HUMAN_CLOSED"
+                ? `CLOSED (${out.ticket_id})`
+                : out.ticket_id
+                ? `TICKET_CREATED (${out.ticket_id})`
+                : "EXECUTED",
+            handoff_stage: out.handoff_stage || turnRes.handoff_stage,
+            order: out.order,
+            status_transition: out.status_before ? `${out.status_before} → ${out.status_after}` : "",
+            state_machine: updatedSm,
+            executed_receipt: out.receipt,
+          });
+          bindActionButtons(box, turnRes);
+          showToast(
+            out.handoff_stage === "HUMAN_CLOSED"
+              ? `工单 ${out.ticket_id} 已完成人工接手与办结闭环`
+              : `业务工具已正式落库${out.ticket_id ? `（${out.ticket_id}）` : ""}`
+          );
+        }
+      });
     });
-  });
+  }
 
+  bindActionButtons(box, res);
   renderAgentBrain(res);
 }
 
@@ -785,6 +814,16 @@ function renderAgentBrain(res) {
         <div class="verdict-title" style="font-size:13px;">安全护栏通过 · 未检测到越权或状态冲突</div>
       </div>`;
 
+  const hs = res.handoff_stage || res.order?.handoff_stage || null;
+  const handoffStripHtml = hs
+    ? `<div class="muted" style="font-weight:600;margin-bottom:4px;">人工转接与工单办结状态（严格跟随事件）</div>
+       <div class="matrix-grid" style="margin-top:4px;">
+         <div class="matrix-card ${hs === "RECOMMENDED" ? "m-warn" : "m-ok"}"><b>① 建议转接</b><div class="muted">${hs === "RECOMMENDED" ? "当前阶段（待确认建单）" : "已确认"}</div></div>
+         <div class="matrix-card ${hs === "TICKET_CREATED" ? "m-warn" : hs === "HUMAN_CLOSED" ? "m-ok" : ""}"><b>② 已创建工单</b><div class="muted">${hs === "TICKET_CREATED" ? "已入高优队列（可随时补证）" : hs === "HUMAN_CLOSED" ? "已完成建单" : "尚未创建"}</div></div>
+         <div class="matrix-card ${hs === "HUMAN_CLOSED" ? "m-ok" : ""}"><b>③ 人工已接手/办结</b><div class="muted">${hs === "HUMAN_CLOSED" ? "专员已接手核证并办结" : "待专员接单"}</div></div>
+       </div>`
+    : "";
+
   panel.innerHTML = `
     <div class="provenance-bar">
       <span class="badge badge-blue">${escapeHtml(prov.input_source)}</span>
@@ -799,6 +838,7 @@ function renderAgentBrain(res) {
       <div style="font-size:13px;font-weight:700;margin-top:2px;">${escapeHtml(res.order.order_id)} · ${escapeHtml(res.order.status)}</div>
       ${res.status_transition ? `<div class="muted" style="margin-top:3px;color:#047857;">状态变更：${escapeHtml(res.status_transition)}</div>` : ""}
     </div>
+    ${handoffStripHtml}
     ${matrixHtml}
     ${smHtml}
     ${rtHtml}
@@ -814,63 +854,77 @@ function renderAgentBrain(res) {
   `;
 }
 
-/* ==================== Unit-Economics (Per-1k Tickets) & Scenario Calculator ==================== */
+/* ==================== Unit-Economics (Per-1k Tickets) & SOP Baseline Calculator ==================== */
 function renderRoiCalculator() {
   const humanMin = parseFloat($("#roiHumanMin")?.value || "6");
-  const minCost = parseFloat($("#roiMinCost")?.value || "1.5");
+  const sopRatePct = parseFloat($("#roiSopRate")?.value || "35");
   const dailyVolWan = parseFloat($("#roiDailyVol")?.value || "5");
+  const minCost = 1.5;
 
   if ($("#roiHumanMinVal")) $("#roiHumanMinVal").textContent = `${humanMin} 分钟/单`;
-  if ($("#roiMinCostVal")) $("#roiMinCostVal").textContent = `¥${minCost.toFixed(1)} / 分钟`;
-  if ($("#roiDailyVolVal")) $("#roiDailyVolVal").textContent = `${dailyVolWan} 万单/天`;
+  if ($("#roiSopRateVal")) $("#roiSopRateVal").textContent = `${sopRatePct}%`;
+  if ($("#roiDailyVolVal")) $("#roiDailyVolVal").textContent = `${dailyVolWan} 万单/天 · ¥${minCost.toFixed(1)}/分`;
 
-  // 基于 80 条黑猫离线实测参数（非高危 62.5%，Arch A 无效转人工 92% -> Arch B 2%）：
-  // 每千件工单毛减少无效转人工 = 1000 * 0.625 * (0.92 - 0.02) = 562.5 单
-  // 扣除项：1) 其中 HITL 协同确认工单仍需约 35% 人工复核工时；2) 保守计入 12% 二次进线复核损耗
-  const grossAvoidedPer1k = 1000 * 0.625 * (0.92 - 0.02); // 562.5 单/千单
-  const grossMinutesPer1k = grossAvoidedPer1k * humanMin;
-  const hitlReviewOverheadMin = grossAvoidedPer1k * 0.35 * humanMin * 0.5; // HITL 复核按原时长 50% 扣减
-  const repeatContactOverheadMin = grossAvoidedPer1k * 0.12 * humanMin; // 12% 二次进线扣减
-  const netSavedMinPer1k = Math.max(0, grossMinutesPer1k - hitlReviewOverheadMin - repeatContactOverheadMin);
-  const shiftReleaseRatio = 0.7; // 排班刚性折算系数（仅 70% 节省分钟可真实释放为排班人天）
-  const releasablePersonDaysPer1k = (netSavedMinPer1k * shiftReleaseRatio) / 480;
-  const cashSavedPer1k = netSavedMinPer1k * shiftReleaseRatio * minCost;
+  // 严格区分「评测实测参数」与「使用者假设参数」：
+  // 评测参数（80 条黑猫）：非高危占比 62.5%，Arch A 误转 92%，Arch B 误转 2%，Arch B 千次 ¥0.263，Arch C 千次 ¥2.035
+  // 假设参数：单件处理时长 humanMin、现行 SOP 无效转人工率 sopRatePct、HITL 复核 35%×50%、二次进线 12%、排班刚性 70%
+  const calcNetMinPer1k = (baselineFalseEscRate) => {
+    const grossAvoided = Math.max(0, 1000 * 0.625 * (baselineFalseEscRate - 0.02));
+    const grossMin = grossAvoided * humanMin;
+    const hitlOverhead = grossAvoided * 0.35 * humanMin * 0.5;
+    const repeatOverhead = grossAvoided * 0.12 * humanMin;
+    return {
+      grossMin,
+      hitlOverhead,
+      repeatOverhead,
+      netMin: Math.max(0, grossMin - hitlOverhead - repeatOverhead),
+    };
+  };
+
+  const vsBare = calcNetMinPer1k(0.92);
+  const vsSop = calcNetMinPer1k(sopRatePct / 100);
+  const shiftReleaseRatio = 0.7;
   const archBCostPer1k = 0.263;
   const archCCostPer1k = 2.035;
 
-  // 假设情景推演（非实测收益，显式列出前提假设）
   const annual1kUnits = (dailyVolWan * 10000 * 365) / 1000;
-  const annualScenarioCash = annual1kUnits * cashSavedPer1k;
+  const annualScenarioCashVsSop = annual1kUnits * (vsSop.netMin * shiftReleaseRatio * minCost);
   const annualArchBCost = annual1kUnits * archBCostPer1k;
-  const fmtWan = (v) => (v >= 1e8 ? `¥${(v / 1e8).toFixed(2)} 亿` : `¥${(v / 1e4).toFixed(0)} 万`);
+
+  // 修复「¥0 万」格式 bug：小于 1 万精确到元，1万~1亿保留 2 位小数
+  const fmtMoney = (v) =>
+    v < 1e4 ? `¥${Math.round(v).toLocaleString()}` : v < 1e8 ? `¥${(v / 1e4).toFixed(2)} 万` : `¥${(v / 1e8).toFixed(2)} 亿`;
 
   $("#roiOutputs").innerHTML = `
     <div class="kpi-card">
-      <div class="kpi-label">每千件工单净省人工分钟（Arch B）</div>
-      <div class="kpi-val" style="color:var(--green);">${Math.round(netSavedMinPer1k).toLocaleString()} 分钟</div>
-      <div class="muted">毛省 ${Math.round(grossMinutesPer1k)} 分钟，已扣 HITL 复核 ${Math.round(hitlReviewOverheadMin)} 分 + 12% 二次进线 ${Math.round(repeatContactOverheadMin)} 分</div>
+      <div class="kpi-label">按当前假设，对比现行 SOP 基线每千单预计节省</div>
+      <div class="kpi-val" style="color:var(--green);">${Math.round(vsSop.netMin).toLocaleString()} 分钟</div>
+      <div class="muted">基线假设：现行 SOP 无效转人工 ${sopRatePct}% → Arch B 2%（已扣复核与 12% 二次进线）</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">每千单可释放排班人天（×70% 刚性折算）</div>
-      <div class="kpi-val">${releasablePersonDaysPer1k.toFixed(1)} 人天</div>
-      <div class="muted">折合每千单可释放人力现金约 ¥${Math.round(cashSavedPer1k).toLocaleString()}</div>
+      <div class="kpi-label">按当前假设，对比 Arch A 裸模型每千单预计节省</div>
+      <div class="kpi-val">${Math.round(vsBare.netMin).toLocaleString()} 分钟</div>
+      <div class="muted">评测参数：Arch A 无效转人工 92% → Arch B 2%（可释放 ${(vsBare.netMin * shiftReleaseRatio / 480).toFixed(1)} 人天/千单）</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">每千单 AI 推理成本（Arch B vs C）</div>
+      <div class="kpi-label">每千单 AI 推理成本（评测实测）</div>
       <div class="kpi-val" style="color:var(--primary);">¥${archBCostPer1k.toFixed(3)}</div>
-      <div class="muted">Arch C 为 ¥${archCCostPer1k.toFixed(3)}/千单（贵 7.7×，且路由准确率低 36.2pt）</div>
+      <div class="muted">Arch C 实测 ¥${archCCostPer1k.toFixed(3)}/千单（贵 7.7×）；按 ${dailyVolWan} 万单/天折算年推理费 <b>${fmtMoney(annualArchBCost)}</b></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">售前双边护栏误伤率实测</div>
+      <div class="kpi-label">售前误伤率实测（开发 / 旧留出）</div>
       <div class="kpi-val">0/8 · 1/5</div>
-      <div class="muted">开发集误伤 8/8→0/8；留出盲测误伤 5/5→1/5（诚实同步呈现）</div>
+      <div class="muted">新版 8 门店冻结餐饮独立评测见下方 Eval Set 4</div>
     </div>
   `;
 
   if ($("#roiScenarioBox")) {
     $("#roiScenarioBox").innerHTML = `
       <div class="scenario-strip">
-        <b>【假设情景推演 · 非实测财务收益】</b>若按日均客诉 <b>${dailyVolWan} 万单/天</b>、单均人工 <b>${humanMin} 分钟</b>、分钟单价 <b>¥${minCost.toFixed(1)}</b>、排班可释放系数 <b>70%</b> 推演：年度情景可释放人工成本约 <b>${fmtWan(annualScenarioCash)}</b>，对应 Arch B 年度推理算力成本约 <b>${fmtWan(annualArchBCost)}</b>（上线后须结合实际二次进线率、复核率与赔付额变化联合核算）。
+        <b>参数来源透明拆分</b>：
+        <span class="badge badge-blue">来自离线评测</span> 非高危占比 62.5%、Arch A 误转 92% / Arch B 2%、千次推理成本 ¥0.263；
+        <span class="badge badge-gray">来自使用者假设</span> 单件处理 ${humanMin} 分钟、现行 SOP 基线误转 ${sopRatePct}%、HITL 复核折算 35%×50%、二次进线 12%、排班刚性 70%、¥${minCost.toFixed(1)}/分。<br/>
+        <b>【假设情景参考 · 对比现行 SOP 基线】</b>在 ${dailyVolWan} 万单/天情景下，对比现行 SOP（${sopRatePct}%）年度情景可释放人工成本约 <b>${fmtMoney(annualScenarioCashVsSop)}</b>，对应 Arch B 年推理费仅 <b>${fmtMoney(annualArchBCost)}</b>（非实测收益，上线后须叠加复核与赔付变化核算）。
       </div>
     `;
   }
@@ -1216,6 +1270,59 @@ async function loadAnalytics() {
     </div>
   `;
 
+  // Eval Set 4 (Frozen 8-Merchant Restaurant Independent Eval)
+  const rv2 = data.eval_restaurant_v2_report;
+  if ($("#evalRestV2Wrap")) {
+    if (!rv2) {
+      $("#evalRestV2MetaLine").textContent = "尚未生成新版餐饮独立评测，请运行 python3 eval/run_restaurant_v2_eval.py";
+      $("#evalRestV2Wrap").innerHTML = `<div class="muted">暂无数据</div>`;
+    } else {
+      $("#evalRestV2MetaLine").textContent = `最近评测：${rv2.generated_at} ｜ ${rv2.dataset}`;
+      const rrows = Object.values(rv2.routes || {});
+      const labelMap = {
+        "V1-SingleLine": "V1 · 旧版单行正则（OCR 文本，未知费用按 ¥0 算）",
+        "V2-CrossLine": "V2 · 新版跨行规则 + 未知费用显式标记（OCR 文本）",
+        "Structured-Snapshot": "Structured · 平台自有结构化字段 + 下单快照（确定性规则）",
+      };
+      const v2Bad = rv2.routes?.["V2-CrossLine"]?.sample_badcases || [];
+      $("#evalRestV2Wrap").innerHTML = `
+        <table class="eval-table">
+          <thead>
+            <tr>
+              <th>技术路线</th>
+              <th>条款抽取正确率（8家新门店）</th>
+              <th>适用判断正确率（24 场景）</th>
+              <th>实付金额正确率（24 场景·未知费不按0）</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rrows
+              .map(
+                (r) => `<tr>
+                  <td><b>${escapeHtml(labelMap[r.route] || r.route)}</b></td>
+                  <td><span class="badge ${r.clause_extraction_acc >= 0.85 ? "badge-green" : "badge-red"}">${(r.clause_extraction_acc * 100).toFixed(1)}%（${escapeHtml(r.clause_extraction_frac)}）</span></td>
+                  <td><span class="badge ${r.applicability_acc >= 0.85 ? "badge-green" : "badge-amber"}">${(r.applicability_acc * 100).toFixed(1)}%（${escapeHtml(r.applicability_frac)}）</span></td>
+                  <td><span class="badge ${r.real_price_acc >= 0.9 ? "badge-green" : "badge-amber"}">${(r.real_price_acc * 100).toFixed(1)}%（${escapeHtml(r.real_price_frac)}）</span></td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+        <div class="quote-box" style="margin-top:8px;">
+          <strong>技术选型实测结论：</strong>${escapeHtml(rv2.engineering_takeaway)}
+          ${
+            v2Bad.length
+              ? `<div class="muted" style="margin-top:6px;">V2-CrossLine 典型失分样本：${v2Bad
+                  .slice(0, 3)
+                  .map((b) => `<b>${escapeHtml(b.coupon_id)}</b>（${escapeHtml(b.metric)}：${escapeHtml(b.detail)}）`)
+                  .join("；")}</div>`
+              : ""
+          }
+        </div>
+      `;
+    }
+  }
+
   // Eval Set 3 (Red-team Adversarial & Anti-Fraud)
   const rtReport = data.eval_redteam_report;
   if (!rtReport) {
@@ -1403,9 +1510,9 @@ async function loadAnalytics() {
         </tbody>
       </table>
       <div class="quote-box" style="margin-top:8px;">
-        <strong>Pre-C 留出集 4 条错例三类归因复盘（拆开「原文能找到」与「原文足以支撑结论」）：</strong><br/>
-        • <b>抽取错（3 条漏报：RC-25 / RC-37 / RC-38）</b>：OCR 跨行换行把「除外日期」与「不可用」拆成两行，单行正则未命中（后续应以结构化字段或标注微调小模型替代手写正则）；<br/>
-        • <b>条件判错 + 标签定义歧义（1 条误伤：RC-30 汤泉券）</b>：页面明确披露的「过夜费 / 超时费 / 儿童票」实为「已披露·取决于用户选择」，并非商家隐形暗坑——现已通过售前 4 态拆分从产品定义上消除此类误判。
+        <strong>旧留出集 4 条错例逐条复核归因（拆开「原文能找到」与「原文足以支撑结论」）：</strong><br/>
+        • <b>标注口径/定义噪声（3 条：RC-25 / RC-37 / RC-38）</b>：逐字复核原始 OCR 发现 RC-25/37 并无「除外日期不可用」，RC-38 为「入会购买」；旧留出集保留作回归对照，不事后改卷；<br/>
+        • <b>条件判错 + 定义歧义（1 条误伤：RC-30 汤泉券）</b>：页面披露的「过夜费 / 超时费 / 儿童票」在产品定义上属于「已披露·取决于选择」而非暗坑；新版规则与结构化字段在新门店上的真实泛化表现，详见上方 <b>Eval Set 4 冻结餐饮独立评测</b>。
       </div>
     `;
   }

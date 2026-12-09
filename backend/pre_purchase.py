@@ -52,10 +52,15 @@ def _deterministic_pre_purchase_parse(
     extra_mandatory = 0.0
     weekend_surcharge = 0.0
     optional_upgrade = 0.0
+    unknown_mandatory_fees: list[str] = []
+    prefer_holiday = bool(preferences.get("holiday_use", False))
+
+    # 预处理跨行文本（保留原句用于溯源，同时支持跨行空白匹配）
+    t_flat = re.sub(r"\s*\n+\s*", " ", t)
 
     # 1. 检测一价全含/明确无附加费（良心商家识别！）
     explicit_all_inclusive = any(
-        k in t for k in ["一价全含", "无额外", "无任何节假日加价", "小料及茶位2位（已含）", "免预约"]
+        k in t for k in ["一价全含", "无额外", "无任何节假日加价", "小料及茶位2位（已含）", "锅底免费", "20款小料无限续"]
     )
 
     # 2. 锅底费（仅在锅底价格分句内取最低锅底价，避免误抓同行的纸巾/小料价）
@@ -173,22 +178,26 @@ def _deterministic_pre_purchase_parse(
             }
         )
 
-    # 7. 通用实质限制/费用条款补充抽取（捕获完整条款分句，避免截断半截词）
+    # 7. 通用实质限制/费用条款补充抽取（支持跨行匹配 + 区分「已披露且适用 / 取决于选择 / 未知费用不按0处理」）
     substantive_patterns = [
-        (r"[^。\n]*除外日期[：:][^。\n]*不可用[^。\n]*", "规则限制 · 除外日期不可用", "high", "特定日期或节假日除外不可用", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:除外日期[：:]|圣诞节[^。\n]{0,12}|元旦[^。\n]{0,12}|春节[^。\n]{0,12})[^。\n]*不可用[^。\n]*", "规则限制 · 特定/除外日期不可用", "high", "特定节日或除外日期不可使用", "DISCLOSED_APPLICABLE" if (prefer_holiday or prefer_weekend) else "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*(?:每周五|每周六|周末|法定节假日)[^。\n]*不可用[^。\n]*", "规则限制 · 周末/节假日不可用", "high", "周末或法定节假日不可使用", "DISCLOSED_APPLICABLE" if prefer_weekend else "DISCLOSED_OPTIONAL"),
+        (r"[^。\n]*\d{1,2}:\d{2}\s*[-—至]\s*\d{1,2}:\d{2}[^。\n]*可用[^。\n]*", "规则限制 · 分时段可用限制", "medium", "仅限页面指定的固定营业时段核销", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:仅适用\s*[\d\.]+版本门店|仅部分城市门店适用|部分城市门店适用|2\.0升级店)[^。\n]*", "规则限制 · 适用门店/版本范围限制", "medium", "仅限特定版本或部分指定门店可用，到店前须核对适用门店", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*升级[^。\n]{0,15}加\s*\d+元[^。\n]*", "价格项 · 可选锅底/菜品升级加价", "medium", "可选升级项目需另付差价（默认基础款不加价）", "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*(?:不可取消|预订成功\s*30分钟后[^。\n]*不可取消)[^。\n]*", "退改限制 · 不可免费取消", "high", "下单/预订30分钟后不可取消", "DISCLOSED_APPLICABLE"),
-        (r"[^。\n]*(?:学生用户专享|学生专享|加入商家会员后才可购买)[^。\n]*", "客群门槛 · 限特定身份购买", "medium", "需学生身份或先加入商家会员才可购买", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*(?:学生用户专享|学生专享|加入商家会员后才可购买|入会购买)[^。\n]*", "客群门槛 · 限特定身份或入会购买", "medium", "需学生身份或先加入商家会员才可购买", "DISCLOSED_APPLICABLE"),
         (r"[^。\n]*(?:发长超过腰部加收\s*30%|不包含漂色|不含漂白|不包括创意染|更高级别发型师[^。\n]*费用|加收\s*300)[^。\n]*", "价格与服务 · 丽人项目/发长额外加价", "high", "发长超标或不含漂色/创意染需另行加价", "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*换导师加收\s*\d+元[^。\n]*", "价格风险 · 指定发型师升级加价", "medium", "换导师或店长需另付升级差价", "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*加收午夜服务费[^。\n]*", "价格风险 · 午夜附加费", "medium", "特定时段或儿童需加收午夜服务费", "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*超过\s*200克[^。\n]*收取\s*100元[^。\n]*", "价格风险 · 剩菜罚款规则", "medium", "剩余食材超重将收取高额餐费", "DISCLOSED_OPTIONAL"),
         (r"[^。\n]*(?:不可单独使用漂发|需要配合染发套餐使用)[^。\n]*", "规则限制 · 捆绑消费门槛", "high", "不可单独核销，需配合其他套餐使用", "DISCLOSED_APPLICABLE"),
-        (r"[^。\n]*最多可用餐\s*\d+\s*分钟[^。\n]*", "规则限制 · 用餐时长限制", "low", "存在明确用餐时长上限", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*最多可用餐\s*\d+\s*(?:分钟|小时)[^。\n]*", "规则限制 · 用餐时长限制", "low", "存在明确用餐时长上限", "DISCLOSED_APPLICABLE"),
+        (r"[^。\n]*超出\s*24\s*小时[^。\n]*(?:加收|叠加计费)[^。\n]*", "价格项 · 超时叠加计费", "medium", "超出规定时长将自动叠加计费（取决于停留时长）", "DISCLOSED_OPTIONAL"),
     ]
     existing_quotes = {r.get("quote", "") for r in confirmed_risks}
     for pat, cat, sev, title_txt, cstate in substantive_patterns:
-        m_sub = re.search(pat, t)
+        m_sub = re.search(pat, t) or re.search(pat, t_flat)
         if m_sub:
             q_str = m_sub.group(0).strip().lstrip("1234567890.、• ")
             if q_str and q_str not in existing_quotes:
@@ -198,7 +207,7 @@ def _deterministic_pre_purchase_parse(
                     {
                         "clause_state": cstate,
                         "clause_state_label": "已披露 · 取决于选择" if is_opt else "已披露且适用",
-                        "product_action": "单列条件可选项，按自身需求核对" if is_opt else "已展示适用门槛，下单前核对行程/身份",
+                        "product_action": "单列条件可选项，按自身需求核对" if is_opt else "已展示适用门槛，下单前核对行程/门店/时段",
                         "category": cat,
                         "severity": sev,
                         "title": title_txt,
@@ -207,6 +216,40 @@ def _deterministic_pre_purchase_parse(
                         "impact": "下单前需核对自身行程与项目需求，避免到店产生预期差",
                     }
                 )
+
+    # 7.5 未知单价的必付/人数超额费用检测（绝不悄悄按 0 元算实付！）
+    # 例1：「双人以上免小料」且当前选择 people == 1 -> 1 人小料费单价未知
+    if re.search(r"双人以上免小\s*料", t_flat) and people < 2:
+        unknown_mandatory_fees.append("1人到店可能另收小料费（页面仅写“双人以上免小料”，未明示单人小料价）")
+        missing_clauses.append(
+            {
+                "item": "单人到店小料费标准未写明（未知费用，未按 ¥0 计入）",
+                "reason": "页面标注「双人以上免小料」，您当前选择 1 人同行，可能产生未标价的小料费。",
+                "suggested_question": "您好，这款套餐写着双人以上免小料，如果 1 个人到店使用，小料费怎么收？",
+            }
+        )
+    # 例2：「就餐人数超过套餐位次，多出人数正常收取小料费用」且 people > 套餐人数
+    m_over_ppl = re.search(r"就餐人数超过套餐位次[^。\n]*收取小料费用", t_flat)
+    included_ppl = 4 if ("四人餐" in t_flat or "4人餐" in t_flat) else (2 if ("双人餐" in t_flat or "2人餐" in t_flat) else 2)
+    if m_over_ppl and people > included_ppl:
+        unknown_mandatory_fees.append(f"超出套餐 {included_ppl} 位次的 {people - included_ppl} 位同行人需另收小料费（单价未写明）")
+        missing_clauses.append(
+            {
+                "item": f"超员小料费标准未写明（当前 {people} 人 > 套餐 {included_ppl} 位，未知费用未按 ¥0 计入）",
+                "reason": "页面写明「就餐人数超过套餐位次，多出人数正常收取小料费用」，但未给出每位小料单价。",
+                "suggested_question": f"您好，我们 {people} 个人用这份 {included_ppl} 人餐，多出的 {people - included_ppl} 位小料费是每位多少钱？",
+            }
+        )
+    # 例3：「不含过夜服务费」且未明示金额
+    if "不含过夜服务费" in t_flat and not re.search(r"过夜[^\n。]{0,12}\d+元", t_flat):
+        unknown_mandatory_fees.append("若过夜需另付过夜服务费（页面注明不含过夜费但未标具体金额）")
+        missing_clauses.append(
+            {
+                "item": "过夜服务费金额未写明（页面写明不含过夜服务费，未按 ¥0 计入）",
+                "reason": "若停留跨过夜时段将产生额外费用，页面未披露具体收费标准。",
+                "suggested_question": "您好，页面注明不含过夜服务费，请问过夜费具体从几点开始算、收多少钱？",
+            }
+        )
 
     # 8. 检测“条款缺失”但不污蔑商家（双边生态核心设计！）
     inferred_industry = industry
@@ -308,6 +351,8 @@ def _deterministic_pre_purchase_parse(
         "selected_scenario_label": selected_scenario_label,
         "alt_scenario": alt_scenario,
         "optional_upgrade_est": optional_upgrade,
+        "has_unknown_mandatory_fee": len(unknown_mandatory_fees) > 0,
+        "unknown_mandatory_fees": unknown_mandatory_fees,
         "four_states": four_states,
         "price_breakdown": breakdown,
         "verdict": verdict,

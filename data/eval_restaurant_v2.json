@@ -1,0 +1,178 @@
+[
+  {
+    "coupon_id": "RC-01",
+    "merchant": "恩来顺铜锅涮肉（尖山路店）",
+    "title": "楠姐推荐|2-3人餐【百年铜锅涮肉】",
+    "true_listed_price": 140.0,
+    "ocr_listed_price": 140.0,
+    "structured_schema": {
+      "included_people": 3,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": ["圣诞节（12.25）"],
+      "time_windows": [],
+      "store_scope": "单店（尖山路店）",
+      "unknown_fee_rules": []
+    },
+    "gold_clauses": ["excluded_date"],
+    "scenarios": [
+      {"name": "工作日·2人", "people_count": 2, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 140.0, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 140.0, "gold_has_unknown_fee": false},
+      {"name": "圣诞节·2人", "people_count": 2, "weekend_use": true, "holiday_use": true, "gold_applicable_hit": true, "gold_price": 140.0, "gold_has_unknown_fee": false}
+    ]
+  },
+  {
+    "coupon_id": "RC-03",
+    "merchant": "蜀留香火锅（30店通用）",
+    "title": "【人气爆款】人气双人餐",
+    "true_listed_price": 122.6,
+    "ocr_listed_price": 122.6,
+    "structured_schema": {
+      "included_people": 2,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": [],
+      "time_windows": [],
+      "store_scope": "30店通用",
+      "unknown_fee_rules": []
+    },
+    "gold_clauses": [],
+    "scenarios": [
+      {"name": "工作日·2人", "people_count": 2, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 122.6, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 122.6, "gold_has_unknown_fee": false},
+      {"name": "周末·4人", "people_count": 4, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 122.6, "gold_has_unknown_fee": false}
+    ]
+  },
+  {
+    "coupon_id": "RC-05",
+    "merchant": "九田家黑牛烤肉（华苑店）",
+    "title": "【九田家】双人不限量（双人以上免小料）",
+    "true_listed_price": 160.0,
+    "ocr_listed_price": 160.0,
+    "structured_schema": {
+      "included_people": 2,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": [],
+      "time_windows": ["11:00-14:00", "16:30-20:00"],
+      "store_scope": "单店（华苑店）",
+      "unknown_fee_rules": ["under_2_people_dipping_fee"]
+    },
+    "gold_clauses": ["time_window", "duration_limit"],
+    "scenarios": [
+      {"name": "工作日·2人", "people_count": 2, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 160.0, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 160.0, "gold_has_unknown_fee": false},
+      {"name": "工作日·1人（低于免小料人数）", "people_count": 1, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 160.0, "gold_has_unknown_fee": true}
+    ]
+  },
+  {
+    "coupon_id": "RC-14",
+    "merchant": "朝廷水会24H星级海鲜自助",
+    "title": "【狂欢价】24H单人门票+四餐星级海鲜自助",
+    "true_listed_price": 478.1,
+    "ocr_listed_price": 478.1,
+    "structured_schema": {
+      "included_people": 1,
+      "mandatory_fees": [],
+      "optional_upgrades": ["超出24小时叠加计费", "PS5/台球/电玩单收费"],
+      "excluded_dates": [],
+      "time_windows": ["提前2小时预约"],
+      "store_scope": "单店（朝廷水会）",
+      "unknown_fee_rules": ["overnight_fee_unspecified"]
+    },
+    "gold_clauses": ["advance_booking", "overtime_optional", "unknown_overnight"],
+    "scenarios": [
+      {"name": "工作日·1人", "people_count": 1, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 478.1, "gold_has_unknown_fee": true},
+      {"name": "周末·1人", "people_count": 1, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 478.1, "gold_has_unknown_fee": true},
+      {"name": "节假日·2人", "people_count": 2, "weekend_use": true, "holiday_use": true, "gold_applicable_hit": true, "gold_price": 478.1, "gold_has_unknown_fee": true}
+    ]
+  },
+  {
+    "coupon_id": "RC-22",
+    "merchant": "笨姐×梅见（2.0升级店火锅）",
+    "title": "【笨姐×梅见】2.0升级店火锅欢聚四人餐",
+    "true_listed_price": 239.0,
+    "ocr_listed_price": 239.0,
+    "structured_schema": {
+      "included_people": 4,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": [],
+      "time_windows": [],
+      "store_scope": "仅限2.0升级店",
+      "unknown_fee_rules": []
+    },
+    "gold_clauses": ["store_scope"],
+    "scenarios": [
+      {"name": "工作日·4人", "people_count": 4, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 239.0, "gold_has_unknown_fee": false},
+      {"name": "周末·4人", "people_count": 4, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 239.0, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 239.0, "gold_has_unknown_fee": false}
+    ]
+  },
+  {
+    "coupon_id": "RC-26",
+    "merchant": "安又胖韩国烤肉（梅江天街店）",
+    "title": "安又胖圣诞炙烤双人餐（OCR 误抓神券 ¥9，实价 ¥229）",
+    "true_listed_price": 229.0,
+    "ocr_listed_price": 9.0,
+    "structured_schema": {
+      "included_people": 2,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": [],
+      "time_windows": [],
+      "store_scope": "仅部分城市门店适用",
+      "unknown_fee_rules": []
+    },
+    "gold_clauses": ["store_scope"],
+    "scenarios": [
+      {"name": "工作日·2人", "people_count": 2, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 229.0, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 229.0, "gold_has_unknown_fee": false},
+      {"name": "节假日·2人", "people_count": 2, "weekend_use": true, "holiday_use": true, "gold_applicable_hit": true, "gold_price": 229.0, "gold_has_unknown_fee": false}
+    ]
+  },
+  {
+    "coupon_id": "RC-39",
+    "merchant": "徐升记不改良老火锅（51店通用）",
+    "title": "招牌品质·嗨享四人餐（升级锅底可选 + 超4位另收小料 + 仅3.0门店）",
+    "true_listed_price": 242.0,
+    "ocr_listed_price": 242.0,
+    "structured_schema": {
+      "included_people": 4,
+      "mandatory_fees": [],
+      "optional_upgrades": ["升级全红锅+¥30", "升级番茄鸳鸯锅+¥10"],
+      "excluded_dates": [],
+      "time_windows": [],
+      "store_scope": "仅适用3.0版本门店",
+      "unknown_fee_rules": ["over_4_people_dipping_fee"]
+    },
+    "gold_clauses": ["optional_upgrade", "store_scope"],
+    "scenarios": [
+      {"name": "工作日·4人", "people_count": 4, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 242.0, "gold_has_unknown_fee": false},
+      {"name": "周末·4人", "people_count": 4, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 242.0, "gold_has_unknown_fee": false},
+      {"name": "周末·6人（超套餐4位）", "people_count": 6, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": true, "gold_price": 242.0, "gold_has_unknown_fee": true}
+    ]
+  },
+  {
+    "coupon_id": "RC-42",
+    "merchant": "丸福日式烤肉（3店通用）",
+    "title": "【双节欢聚】必点烤肉双人餐",
+    "true_listed_price": 222.0,
+    "ocr_listed_price": 222.0,
+    "structured_schema": {
+      "included_people": 2,
+      "mandatory_fees": [],
+      "optional_upgrades": [],
+      "excluded_dates": [],
+      "time_windows": [],
+      "store_scope": "3家门店通用",
+      "unknown_fee_rules": []
+    },
+    "gold_clauses": [],
+    "scenarios": [
+      {"name": "工作日·2人", "people_count": 2, "weekend_use": false, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 222.0, "gold_has_unknown_fee": false},
+      {"name": "周末·2人", "people_count": 2, "weekend_use": true, "holiday_use": false, "gold_applicable_hit": false, "gold_price": 222.0, "gold_has_unknown_fee": false},
+      {"name": "节假日·2人", "people_count": 2, "weekend_use": true, "holiday_use": true, "gold_applicable_hit": false, "gold_price": 222.0, "gold_has_unknown_fee": false}
+    ]
+  }
+]

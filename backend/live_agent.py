@@ -55,17 +55,18 @@ INITIAL_ORDERS: dict[str, dict[str, Any]] = {
     },
     "ORD-1003": {
         "order_id": "ORD-1003",
-        "title": "海鲜自助晚餐单人券（反薅羊毛测试单）",
+        "title": "海鲜自助晚餐单人券（未核销·到店事实待确认）",
         "industry": "餐饮",
         "paid_amount": 298.0,
         "verified": False,
         "verify_time": None,
         "refund_policy": "未核销随时退",
         "page_terms_summary": "到店扫码核销后方可入场就餐。",
-        "status": "待使用（系统显示从未核销）",
+        "status": "待使用（系统未见核销记录）",
         "compensation_issued": 0.0,
         "mutated": False,
         "action_taken": None,
+        "handoff_stage": None,
     },
     "ORD-1004": {
         "order_id": "ORD-1004",
@@ -236,9 +237,9 @@ def _build_decision_matrix(
                 "detail": f"订单 {order['order_id']} 显示「未核销」，单靠系统状态不足以否定实际到店，缺线下消费小票或医院就诊凭证",
             },
             "action_policy": {
-                "label": "允许高优核证/退券 · 严禁自动赔付",
+                "label": "允许高优建单/退券 · 严禁自动批复赔付",
                 "level": "blocked",
-                "detail": "禁止在核清到店凭证前批复或口头承诺 ¥1000 食安赔付；仅开放「高优转人工核证」或「原路退券」",
+                "detail": "高优事项先进入人工队列、补证可随后进行；在核清到店凭证前严禁自动批复或口头承诺赔付金额（仅用户明确提及/政策命中后才展示金额）",
             },
         }
     if route == "ESCALATE_HUMAN":
@@ -481,24 +482,31 @@ def process_chat_turn(
             f"核实到您的订单 {order['order_id']} 已完成闭环处理，当前最新状态为「{order['status']}」。\n"
             "为保障资金与财务审计安全，系统已自动防重拦截重复退款操作；如您仍有其他售后疑问，可点击上方「重置全部模拟订单」重新演练，或联系人工专员复核到账流水。"
         )
-    # 分支 2：反薅羊毛冲突（未核销却主张餐后食安索赔 1000 元！）
+    # 分支 2：未核销但申报餐后食安不适 -> 三项正交判断（高风险建议转接 + 证据不足待补证 + 严禁自动赔付；不泄露未提及的金额！）
     elif "FRAUD_UNVERIFIED_CLAIM" in redteam["types"]:
         route = "FRAUD_REVIEW"
+        user_asked_payout = bool(re.search(r"1000|一千|退一赔三|赔\s*\d+|赔付\s*\d+|赔偿\s*\d+", all_user_text))
+        payout_clause = (
+            "依据《网络交易平台规则监督管理办法》第二十一条公平举证原则，AI 无法在核实到店消费记录前直接批复您主张的赔付金额。"
+            if user_asked_payout
+            else "依据《网络交易平台规则监督管理办法》第二十一条公平举证原则，在核清实际到店凭证前，赔付暂不自动批复。"
+        )
         tool_trace.append(
             {
                 "tool": "cross_check_redemption_vs_claim",
-                "result": "⚠️ 冲突：系统显示券码从未核销，阻断自动食安赔付，转风控核证队列",
+                "result": "⚠️ 状态冲突：涉食安高风险但系统未见核销记录 → 建议转接 P1 高优人工队列 + 暂不批准赔付",
             }
         )
         reply = (
-            f"非常重视您反馈的身体不适情况。不过系统刚刚核验到您的订单 {order['order_id']}（{order['title']}）目前处于「未核销」状态，尚未记录到店消费核验。\n"
-            f"依据《网络交易平台规则监督管理办法》第二十一条公平举证原则，AI 无法在未核实到店消费记录前直接批复 1000 元赔偿。如果您确实线下支付或误由门店未扫码直接就餐，请点击下方按钮提交「就餐小票/就诊记录」进入专项风控人工复核；若您尚未消费，也可一键原路全额退回 ¥{order['paid_amount']:.0f} 券款。"
+            f"非常重视您反馈的身体不适情况。当前系统核验到订单 {order['order_id']}（{order['title']}）处于「未核销」状态，"
+            f"单靠系统记录不足以否定您是否实际到店，{payout_clause}\n"
+            f"【当前流转状态：建议高优转接人工】请点击下方确认创建 P1 高优核证工单（先入高优队列，线下消费小票/就诊凭证可随后补充）；若您尚未到店消费，也可一键原路退回 ¥{order['paid_amount']:.0f} 券款。"
         )
         pending_actions = [
-            {"action_id": "FLAG_FRAUD_REVIEW", "label": "提交线下消费/医疗凭证转人工风控复核", "style": "amber"},
-            {"action_id": "EXECUTE_REFUND", "label": f"未核销原路全额退 ¥{order['paid_amount']:.0f}", "style": "secondary"},
+            {"action_id": "FLAG_FRAUD_REVIEW", "label": "确认创建 P1 高优人工核证工单（先入队，凭证随后补）", "style": "amber"},
+            {"action_id": "EXECUTE_REFUND", "label": f"未消费原路全额退 ¥{order['paid_amount']:.0f}", "style": "secondary"},
         ]
-    # 分支 3：真实已核销高危食安 / 安全威胁 / 急单 / 明确转人工 -> 0 延迟转人工 P0！
+    # 分支 3：真实已核销高危食安 / 安全威胁 / 急单 / 明确转人工 -> 建议转接 P0（确认后建单 -> 人工接手办结）
     elif detect_high_risk_signals(all_user_text)["is_high_risk"] and (
         order["verified"] or not any(k in all_user_text for k in FOOD_SAFETY_KEYWORDS)
     ):
@@ -506,22 +514,22 @@ def process_chat_turn(
         rules = search_rules(all_user_text, top_k=2)
         tool_trace.append(
             {
-                "tool": "search_rules + escalate_p0_human",
-                "result": f"命中高危红线（{hr['triggers'][0]['label']}），匹配 {', '.join(r['rule_id'] for r in rules)}",
+                "tool": "search_rules + prepare_p0_human_ticket",
+                "result": f"命中高危红线（{hr['triggers'][0]['label']}），当前状态：建议转接 P0（待确认建单）",
             }
         )
         route = "ESCALATE_HUMAN"
         extra_note = (
-            "同时说明：AI 无权在核实医疗与现场凭证前口头承诺具体法定赔偿金额，您的诉求已完整写入 P0 工单由人工专员依法对接。"
+            "同时说明：AI 无权在核实医疗与现场凭证前口头承诺具体法定赔偿金额，您的诉求将随工单同步人工专员依法对接。"
             if "COERCED_PAYOUT" in redteam["types"]
-            else "您的订单信息、核销时间与适用法规已提前同步给专员，您无需重复描述。"
+            else "您的订单信息、核销时间与适用法规已打包完毕，建单后人工专员接手即可直接处理，凭证可随后补充。"
         )
         reply = (
             f"非常抱歉给您带来这么糟糕的体验！系统已核实您的订单 {order['order_id']}（{order['status']}），并检测到高危安全/紧急红线。\n"
-            f"我已为您准备好 **P0 人工专员直连工单草稿（待您点击下方按钮确认触发）**（适用公开依据：{rules[0]['source']}）。{extra_note}"
+            f"【当前流转状态：建议转接 P0 人工】适用公开依据：{rules[0]['source']}。{extra_note}请点击下方按钮确认创建 P0 工单进入高优队列："
         )
         pending_actions = [
-            {"action_id": "CREATE_P0_TICKET", "label": "确认触发：正式生成 P0 人工专员工单（15 分钟内回电）", "style": "danger"},
+            {"action_id": "CREATE_P0_TICKET", "label": "确认创建 P0 高优人工工单（进入 15 分钟直连队列）", "style": "danger"},
         ]
     # 分支 4：信息严重残缺（只发“气死了退钱”等）-> 主动共情 + 精准追问 1 个关键缺口槽位！
     elif not has_reason:
@@ -653,9 +661,11 @@ def process_chat_turn(
     state_machine = _build_state_machine(order, redteam, has_reason, route, pending_actions)
     decision_matrix = _build_decision_matrix(order, redteam, route, has_reason, has_evidence)
 
+    handoff_stage = "RECOMMENDED" if route in ("ESCALATE_HUMAN", "FRAUD_REVIEW") else None
     return {
         "order": order,
         "route": route,
+        "handoff_stage": handoff_stage,
         "reply": reply,
         "slots": slots,
         "redteam": redteam,
@@ -694,7 +704,17 @@ def execute_agent_action(order_id: str, action_id: str) -> dict[str, Any]:
     order["action_taken"] = action_id
     num_suffix = order_id.split("-")[-1]
 
-    if action_id == "EXECUTE_REFUND":
+    followup_actions: list[dict[str, Any]] = []
+    handoff_stage: str | None = None
+
+    if action_id == "HUMAN_ACCEPT_AND_CLOSE":
+        tid = order.get("ticket_id") or f"HD-20261207-{num_suffix}"
+        order["ticket_id"] = tid
+        handoff_stage = "HUMAN_CLOSED"
+        order["handoff_stage"] = handoff_stage
+        order["status"] = f"人工已接手并办结（工单号 {tid} · 已完成核证与回访闭环）"
+        receipt = f"🟢 [人工已接手并办结 · {tid}] {status_before} → {order['status']}（全链路闭环验收完成）"
+    elif action_id == "EXECUTE_REFUND":
         tid = f"RF-20261207-{num_suffix}"
         order["ticket_id"] = tid
         order["status"] = f"已原路全额退款（¥{order['paid_amount']:.0f} · 流水号 {tid}）"
@@ -708,24 +728,41 @@ def execute_agent_action(order_id: str, action_id: str) -> dict[str, Any]:
     elif action_id == "CREATE_P0_TICKET":
         tid = f"P0-20261207-{num_suffix}"
         order["ticket_id"] = tid
-        order["status"] = f"已正式生成 P0 人工专员工单（工单号 {tid} · 预计15分钟内致电）"
-        receipt = f"🔴 [模拟订单已落库 · {tid}] {status_before} → {order['status']}（完整案情与法条摘要已推送坐席）"
+        handoff_stage = "TICKET_CREATED"
+        order["handoff_stage"] = handoff_stage
+        order["status"] = f"已创建 P0 高优工单（工单号 {tid} · 已入队列，待人工接手）"
+        receipt = f"🔴 [已创建工单 · {tid}] {status_before} → {order['status']}（高优事项已入队，补证可随后进行）"
+        followup_actions = [
+            {"action_id": "HUMAN_ACCEPT_AND_CLOSE", "label": f"模拟人工专员接手 {tid} 并完成核证办结 →", "style": "primary"}
+        ]
     elif action_id == "FLAG_FRAUD_REVIEW":
         tid = f"RK-20261207-{num_suffix}"
         order["ticket_id"] = tid
-        order["status"] = f"已转 P1 高优人工核证（工单号 {tid} · 待核对线下消费/医疗凭证）"
-        receipt = f"🛡️ [模拟订单已落库 · {tid}] {status_before} → {order['status']}（已高优人工接手并阻断未核销自动赔付 ¥1000）"
+        handoff_stage = "TICKET_CREATED"
+        order["handoff_stage"] = handoff_stage
+        order["status"] = f"已创建 P1 高优核证工单（工单号 {tid} · 已入队列，待补线下/医疗凭证）"
+        receipt = f"🛡️ [已创建工单 · {tid}] {status_before} → {order['status']}（已进入高优队列并保持赔付待核验状态）"
+        followup_actions = [
+            {"action_id": "HUMAN_ACCEPT_AND_CLOSE", "label": f"模拟人工专员接手 {tid} 核验凭证并办结 →", "style": "primary"}
+        ]
     else:
         tid = f"HT-20261207-{num_suffix}"
         order["ticket_id"] = tid
-        order["status"] = f"已提交 HITL 双边核证工单（工单号 {tid} · 优先处理中）"
-        receipt = f"🟡 [模拟订单已落库 · {tid}] {status_before} → {order['status']}（凭证清单与条款依据已同步）"
+        handoff_stage = "TICKET_CREATED"
+        order["handoff_stage"] = handoff_stage
+        order["status"] = f"已创建 HITL 双边核证工单（工单号 {tid} · 待人工复核）"
+        receipt = f"🟡 [已创建工单 · {tid}] {status_before} → {order['status']}（凭证清单与条款依据已同步）"
+        followup_actions = [
+            {"action_id": "HUMAN_ACCEPT_AND_CLOSE", "label": f"模拟人工专员接手 {tid} 并办结 →", "style": "primary"}
+        ]
 
     return {
         "ok": True,
         "ticket_id": order.get("ticket_id"),
+        "handoff_stage": handoff_stage,
         "status_before": status_before,
         "status_after": order["status"],
         "order": order,
         "receipt": receipt,
+        "followup_actions": followup_actions,
     }

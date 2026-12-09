@@ -18,6 +18,7 @@ EVAL_PRE_RESULTS_PATH = RUNS_DIR / "eval_pre_results.json"
 EVAL_HOLDOUT_PATH = RUNS_DIR / "eval_holdout_results.json"
 EVAL_VLM_PATH = RUNS_DIR / "eval_vlm_tradeoff.json"
 EVAL_REDTEAM_PATH = RUNS_DIR / "eval_redteam_results.json"
+EVAL_RESTAURANT_V2_PATH = RUNS_DIR / "eval_restaurant_v2_results.json"
 EVAL_80_PATH = DATA_DIR / "eval_disputes_80.json"
 
 
@@ -114,6 +115,7 @@ def build_platform_overview() -> dict[str, Any]:
     eval_holdout_report = _load_opt_json(EVAL_HOLDOUT_PATH)
     eval_vlm_report = _load_opt_json(EVAL_VLM_PATH)
     eval_redteam_report = _load_opt_json(EVAL_REDTEAM_PATH)
+    eval_restaurant_v2_report = _load_opt_json(EVAL_RESTAURANT_V2_PATH)
 
     feedbacks = load_user_feedback()
     fb_count = len(feedbacks)
@@ -136,5 +138,6 @@ def build_platform_overview() -> dict[str, Any]:
         "eval_holdout_report": eval_holdout_report,
         "eval_vlm_report": eval_vlm_report,
         "eval_redteam_report": eval_redteam_report,
+        "eval_restaurant_v2_report": eval_restaurant_v2_report,
         "user_feedback": fb_summary,
     }
